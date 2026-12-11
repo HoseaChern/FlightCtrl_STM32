@@ -11,6 +11,7 @@
 | STM32 框架包 | framework-stm32cubef4 1.28.3 | 由 PlatformIO 管理 |
 | 工具链 | toolchain-gccarmnoneeabi 1.70201.0 (GCC 7.2.1) | 由 PlatformIO 管理 |
 | 烧录器 | J-Link | `upload_protocol = jlink` |
+| STM32CubeMX | 系统级安装 | `/opt/STM32CubeMX/STM32CubeMX`, `.zshrc` 别名 `stm32cubemx` |
 | 调试串口 | USB-RS232 转换器 | 接 J6 DB9, USART1 为 RS232 电平 |
 | 仿真串口 | USB-TTL 3.3 V 转换器 | 接 J3-9/10, USART6 为 3.3 V TTL |
 | 串口工具 | PlatformIO monitor 或 picocom | `pio device monitor` |
@@ -175,7 +176,7 @@ pio device monitor --port "$DEV_LOG" --baud "$BAUD_LOG"
 
 修改 `.ioc` 前先提交当前状态. 生成后检查 `git diff`, 只接受目标外设的变化.
 
-1. 打开 `FlightCtrl_STM32.ioc`.
+1. 启动 CubeMX: `stm32cubemx` 或 `/opt/STM32CubeMX/STM32CubeMX`, 打开 `FlightCtrl_STM32.ioc`.
 2. 核对时钟树: HSE 8 MHz, PLLM=4, PLLN=168, PLLP=2, PLLQ=4. 数值依据见 [软件架构 6 节](architecture.md#6-cubemx-配置原则).
 3. 在 USART6 的 DMA Settings 增加接收与发送请求, 方向与外设到内存设置按 [软件架构 6 节](architecture.md#6-cubemx-配置原则) 第 7 条.
 4. 在 NVIC 中使能 USART6 全局中断与对应 DMA 流中断, 优先级按第 8 条.
@@ -185,7 +186,8 @@ pio device monitor --port "$DEV_LOG" --baud "$BAUD_LOG"
 8. 确认 I2C1 引脚为 PB8/PB9, 与 [硬件与引脚定义](hardware.md) 第 6 节的方案 A 一致.
 9. 在 FreeRTOS 中建立四个任务, 栈与优先级按 [软件架构 1 节](architecture.md#1-任务划分).
 10. 在 Project Manager 勾选 `Keep User Code when re-generating` 与按外设生成 `.c/.h` 对.
-11. 生成代码后执行 `pio run`.
+11. 点击 `GENERATE CODE`, 等待生成完成.
+12. 执行 `pio run`, 确认 `SUCCESS`.
 
 注意:
 

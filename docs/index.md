@@ -53,3 +53,5 @@
 1. 计划偏离写入 `experiments/logs/decisions.md`, 字段为日期, 原计划, 改动, 原因, 影响面.
 2. 里程碑评审后统一修订文档, 同步目录与交叉链接.
 3. 未记录的偏离不视为计划的一部分.
+4. 所有 STM32 配置改动先在 `.ioc` 中完成并用 CubeMX 生成代码; 手写逻辑只放在 `USER CODE` 区或 `Core/Src/app/`; 生成区不手工修改.
+5. 交付前用 CubeMX 重新生成一次, 再执行 `pio run` 与 `markdownlint-cli2`.
