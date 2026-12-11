@@ -32,7 +32,16 @@
 
 ## 3. 坐标系与状态变量
 
-世界系 $W$ 取 Gazebo 默认 ENU: $x$ 向东, $y$ 向北, $z$ 向上. 机体系 $B$ 取 FRD: $x$ 向前, $y$ 向右, $z$ 向下. 该选择使欧拉角与航空惯例一致: 滚转 $\phi$ 右翼下沉为正, 俯仰 $\theta$ 抬头为正, 偏航 $\psi$ 从上方看顺时针为正.
+世界系 $W$ 取 NED: $x$ 向北, $y$ 向东, $z$ 向下. 机体系 $B$ 取 FRD: $x$ 向前, $y$ 向右, $z$ 向下. 该选择使欧拉角与航空惯例一致: 滚转 $\phi$ 右翼下沉为正, 俯仰 $\theta$ 抬头为正, 偏航 $\psi$ 从上方看顺时针为正. Gazebo 默认使用 ENU, 上位机按下式转换:
+
+$$
+\begin{bmatrix}v_N\\v_E\\v_D\end{bmatrix}_{NED}
+=
+\begin{bmatrix}0&1&0\\1&0&0\\0&0&-1\end{bmatrix}
+\begin{bmatrix}v_E\\v_N\\v_U\end{bmatrix}_{ENU}
+$$
+
+其中右侧为 Gazebo ENU 分量. 姿态的四元数与欧拉角同样在转换后使用.
 
 状态向量:
 
