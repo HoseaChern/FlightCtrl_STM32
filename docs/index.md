@@ -8,9 +8,8 @@
 4. 读 [设计文档](design.md), 理解模型, 公式与控制律.
 5. 读 [通信协议](protocol.md), 确认帧格式与数据语义.
 6. 读 [软件架构](architecture.md), 确认任务划分与资源预算.
-7. 读 [复现文档](reproduction.md), 执行构建, 烧录与台架测试.
-8. 读 [路线图](roadmap.md), 确认下一步与验收判据.
-9. 实测后把数值写入 [实验文档](experiments.md), 原始日志归档到 `experiments/logs/`.
+7. 读 [复现文档](reproduction.md), 执行构建, 烧录与台架测试, 并核对阶段验收.
+8. 实测后把数值写入 [实验文档](experiments.md), 命令输出写入 `experiments/run/`; `experiments/logs/` 只放人工决定保留的文件.
 
 ## 文档职责
 
@@ -22,8 +21,7 @@
 | `docs/design.md` | 假设, 公式, 混控, 估计, 控制, 风险 | 实测数值, 可复制命令 |
 | `docs/protocol.md` | 帧格式, 报文, 状态机, 仿真契约 | 控制律推导 |
 | `docs/architecture.md` | 任务, 预算, 故障, 配置, 构建边界 | 控制律推导 |
-| `docs/reproduction.md` | 命令, 产物, 环境 | 推导, 结果统计 |
-| `docs/roadmap.md` | 里程碑, 步骤, 验收判据 | 完整命令正文 |
+| `docs/reproduction.md` | 命令, 阶段, 产物, 验收 | 推导, 结果统计 |
 | `docs/experiments.md` | 实测值, 预测值, 判据, 偏差 | 推导, 步骤正文 |
 | `docs/troubleshooting.md` | 故障现象, 原因, 处理 | 新功能设计 |
 | `docs/references.md` | 一手来源与访问日期 | 个人结论 |
@@ -33,12 +31,12 @@
 1. 命令只写在 `reproduction.md`, 其他文档用链接引用.
 2. 实测数值只写在 `experiments.md`, 设计文档只给公式与预测.
 3. 模型与控制公式写在 `design.md`, 引脚与电气定义写在 `hardware.md`, 协议定义写在 `protocol.md`, 任务与配置写在 `architecture.md`, 其他文档引用锚点.
-4. 里程碑判据只写在 `roadmap.md`, 实验文档按同一判据记录结果.
+4. 阶段判据只写在 `reproduction.md`, 实验文档按同一判据记录结果.
 5. 机器相关变量 (串口设备, 烧录器, 工作目录) 集中在 `reproduction.md` 的环境一节.
 
 ## 阶段与语态
 
-当前阶段为规划向执行过渡. 文档使用将来时描述待实现功能, 使用完成时描述已核实事实. 已完成项必须附命令, 文件路径或日志作为凭据.
+文档使用一般现在时描述计划与已核实事实. 计划即复现: 执行 `reproduction.md` 中的步骤即推进对应阶段. 已完成项附命令, 文件路径或日志作为凭据.
 
 冻结条件:
 

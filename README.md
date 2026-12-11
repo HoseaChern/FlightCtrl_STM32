@@ -28,12 +28,12 @@
 | --- | --- | --- |
 | CubeMX 外设骨架 | 已完成 | `FlightCtrl_STM32.ioc`, `Core/` |
 | PlatformIO 构建 | 已完成 | `pio run` 输出 `SUCCESS` |
-| 应用层任务 | 代码完成, 待验收 | `Core/Src/app/app_tasks.c`, 四任务已创建 |
+| 应用层任务 | 已完成 | M0 四任务与 LED 心跳, 板上审核通过 |
 | 通信协议 | 未开始 | 无协议实现文件 |
 | 姿态与控制 | 未开始 | 无控制实现文件 |
 | Gazebo 上位机 | 未开始 | 仓库内无上位机代码 |
 
-里程碑与验收见 [路线图](docs/roadmap.md).
+阶段与验收见 [复现文档](docs/reproduction.md).
 
 ## 快速自检
 
@@ -71,8 +71,7 @@ FlightCtrl_STM32/
 | [docs/design.md](docs/design.md) | 模型, 公式, 混控, 估计, 控制与风险 |
 | [docs/protocol.md](docs/protocol.md) | 帧格式, 报文类型, 状态机与仿真契约 |
 | [docs/architecture.md](docs/architecture.md) | 任务, 预算, 故障处理与构建边界 |
-| [docs/reproduction.md](docs/reproduction.md) | 在新机器上执行的命令与验收 |
-| [docs/roadmap.md](docs/roadmap.md) | 里程碑, 步骤与验收判据 |
+| [docs/reproduction.md](docs/reproduction.md) | 命令, 阶段与验收 |
 | [docs/experiments.md](docs/experiments.md) | 实测值, 预测值与偏差 |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | 故障现象与诊断 |
 | [docs/references.md](docs/references.md) | 一手来源与访问日期 |

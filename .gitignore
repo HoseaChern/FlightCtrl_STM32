@@ -27,4 +27,6 @@ compile_commands.json
 
 # 其他
 *.log
+!experiments/logs/**/*.log
+experiments/run/
 .cache
