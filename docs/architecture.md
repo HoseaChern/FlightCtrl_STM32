@@ -44,11 +44,11 @@ Task_Control 200 Hz
 | 项目 | 预算 |
 | --- | --- |
 | FreeRTOS 堆 `configTOTAL_HEAP_SIZE` | 15360 B [8] |
-| `Task_Control` 栈 | 1024 B |
+| `Task_Control` 栈 | 2048 B |
 | `Task_Comm` 栈 | 768 B |
 | `Task_Status` 栈 | 512 B |
 | `defaultTask` 栈 | 512 B |
-| `Task_Log` 栈 | 768 B |
+| `Task_Log` 栈 | 1024 B |
 | TCB, 队列, 环形缓冲 | < 2048 B |
 | 合计 | < 8 KB |
 
@@ -99,7 +99,7 @@ LED1 正常以 1 Hz 翻转. 以下任一条件成立时切换为 2 Hz:
 6. USART6: 921600 bps, 使能 DMA 循环接收与 IDLE 中断. 921600 bps 下逐字节中断约 $9.2\times10^4$ 次/s, 占用 CPU 并易触发溢出, 故不采用逐字节中断. TX/RX 为 PC6/PC7, 引至 J3-9/10; 与 DCMI D0/D1 复用, 使用 USART6 时不得启用摄像头.
 7. USART6 DMA 映射: 接收 DMA2 Stream1 Channel5, 发送 DMA2 Stream6 Channel5. 该映射来自 RM0090 DMA 请求映射表 [2].
 8. NVIC: 优先级分组 4 bit 抢占. USART6 与 DMA 中断优先级 5, 等于 `configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY`, 允许调用 FreeRTOS `FromISR` API [6]. EXTI 优先级 6, 不调用 FreeRTOS API.
-9. I2C1: 400 kHz 快速模式, 引脚 PB8/PB9. 板载 24C02 与外接 MPU6050 共用该总线, 板载 4.7 kΩ 上拉. PB6/PB7 保留为 CAN2_TX 与 DCMI_VSYNC, 当前固件不使用. 接线见 [硬件与引脚定义](hardware.md#2-接线约束).
+9. I2C1: 400 kHz 快速模式, 引脚 PB6/PB7, 对应 J3-14 与 J3-5. PB8/PB9 固定连接板载 24C02, 不作外部传感器总线. PB6 与 CAN2_TX 复用, PB7 与 DCMI_VSYNC 复用, 使用 I2C1 时禁用 CAN2 与 DCMI; 模块需自带 4.7 kΩ 上拉. 接线见 [硬件与引脚定义](hardware.md#2-接线约束).
 10. RTC: LSE 32.768 kHz (PC14/PC15), 异步预分频 127, 同步预分频 255, 得到 1 Hz 日历.
 11. IWDG: 预分频 32, 重装 999, 超时 1.0 s. IWDG 不进入 NVIC.
 12. FreeRTOS: CMSIS_V1, `TICK_RATE_HZ=1000`, `heap_4`, `configMAX_PRIORITIES=7`, 堆 15360 B.

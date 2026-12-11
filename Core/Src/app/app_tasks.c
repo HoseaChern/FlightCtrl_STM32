@@ -17,7 +17,10 @@
 
 #include "app/app_tasks.h"
 
+#include "app/control/attitude.h"
+#include "app/drivers/mpu6050.h"
 #include "app/protocol/uart_protocol.h"
+#include "i2c.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -37,10 +40,10 @@
 
 /* 任务栈深度, 单位为 StackType_t 字 (Cortex-M4 上 1 字 = 4 字节).
  * 数值与 docs/architecture.md 的内存预算表对应. */
-#define APP_STACK_CONTROL_WORDS 256U
+#define APP_STACK_CONTROL_WORDS 512U
 #define APP_STACK_COMM_WORDS 192U
 #define APP_STACK_STATUS_WORDS 128U
-#define APP_STACK_LOG_WORDS 192U
+#define APP_STACK_LOG_WORDS 256U
 
 /* 任务句柄只在创建后被日志任务读取, 因此使用文件内静态变量, 不暴露到其他模块.
  * 语法: osThreadId 是 CMSIS-RTOS v1 的句柄类型, 可传给 FreeRTOS 的 TaskHandle_t
@@ -49,6 +52,10 @@ static osThreadId status_handle;
 static osThreadId control_handle;
 static osThreadId comm_handle;
 static osThreadId log_handle;
+static Mpu6050Data imu_data;
+static AttitudeEuler attitude;
+static uint32_t imu_read_us;
+static HAL_StatusTypeDef imu_status;
 
 /* osThreadDef 是 CMSIS-RTOS v1 的宏, 在文件作用域展开为一个静态任务定义:
  * 参数依次为 任务名, 入口函数, 优先级, 实例数, 栈深度(字).
@@ -82,6 +89,27 @@ static unsigned int stack_words(osThreadId handle) {
  */
 void App_TasksInit(void) {
     UartProtocol_Init();
+    Attitude_Init();
+    imu_status = MPU6050_Init(&hi2c1);
+    static char boot_msg[64];
+    int boot_len = snprintf(
+        boot_msg,
+        sizeof(boot_msg),
+        "[M2] init bz=%.1f\r\n",
+        (double)MPU6050_GetGyroBiasZ()
+    );
+    HAL_UART_Transmit(&huart1, (uint8_t*)boot_msg, (uint16_t)boot_len, 100U);
+    static char imu_msg[40];
+    int imu_len = snprintf(
+        imu_msg,
+        sizeof(imu_msg),
+        "[M2] imu=%d who=0x%02X\r\n",
+        (int)imu_status,
+        MPU6050_GetWhoAmI()
+    );
+    if (imu_len > 0) {
+        HAL_UART_Transmit(&huart1, (uint8_t*)imu_msg, (uint16_t)imu_len, 100U);
+    }
 
     /* osThreadCreate 的第二个参数是任务参数; M0 不使用, 传 NULL. */
     control_handle = osThreadCreate(osThread(Task_Control), NULL);
@@ -111,6 +139,13 @@ void App_TaskControl(void const* argument) {
 
     for (;;) {
         HAL_IWDG_Refresh(&hiwdg);
+        if (MPU6050_Read(&hi2c1, &imu_data) == HAL_OK) {
+            const float accel[3] = {imu_data.ax, imu_data.ay, imu_data.az};
+            const float gyro[3] = {imu_data.gx, imu_data.gy, imu_data.gz};
+            Attitude_Update(accel, gyro, (float)APP_TASK_CONTROL_PERIOD_MS / 1000.0f);
+            attitude = Attitude_GetEuler();
+            imu_read_us = imu_data.read_us;
+        }
         UartProtocol_SendTelemetry();
         vTaskDelay(pdMS_TO_TICKS(APP_TASK_CONTROL_PERIOD_MS));
     }
@@ -172,16 +207,14 @@ void App_TaskLog(void const* argument) {
         int length = snprintf(
             line,
             sizeof(line),
-            "[M0] t=%lus stack(w) ctrl=%u/%u comm=%u/%u stat=%u/%u log=%u/%u\r\n",
+            "[M2] t=%lus imu=%d who=0x%02X r=%ld p=%ld y=%ld us=%lu\r\n",
             (unsigned long)(xTaskGetTickCount() / configTICK_RATE_HZ),
-            stack_words(control_handle),
-            APP_STACK_CONTROL_WORDS,
-            stack_words(comm_handle),
-            APP_STACK_COMM_WORDS,
-            stack_words(status_handle),
-            APP_STACK_STATUS_WORDS,
-            stack_words(log_handle),
-            APP_STACK_LOG_WORDS
+            (int)imu_status,
+            MPU6050_GetWhoAmI(),
+            (long)(attitude.roll * 57295.7795f),
+            (long)(attitude.pitch * 57295.7795f),
+            (long)(attitude.yaw * 57295.7795f),
+            (unsigned long)imu_read_us
         );
         if (length > 0) {
             if (length >= (int)sizeof(line)) {

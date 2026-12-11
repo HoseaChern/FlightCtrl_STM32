@@ -88,7 +88,7 @@ python3 tools/protocol_check.py --port "$DEV_HIL" --baud "$BAUD_HIL" --frames 20
 
 目的: MPU6050 原始六轴读取, 互补滤波姿态输出.
 
-CubeMX 配置: I2C1 400 kHz, PB8 SCL, PB9 SDA, 引脚已配置, 不需要修改.
+CubeMX 配置: I2C1 400 kHz, PB6 SCL, PB7 SDA, 对应 J3-14 与 J3-5. PB8/PB9 为板载 24C02, 不使用.
 
 接线:
 
@@ -96,8 +96,8 @@ CubeMX 配置: I2C1 400 kHz, PB8 SCL, PB9 SDA, 引脚已配置, 不需要修改.
 | --- | --- |
 | VCC | 3.3 V |
 | GND | GND |
-| SCL | PB8, U2-6 |
-| SDA | PB9, U2-5 |
+| SCL | PB6, J3-14 |
+| SDA | PB7, J3-5 |
 | AD0 | GND |
 
 执行:

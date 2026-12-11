@@ -10,8 +10,8 @@
 | USART1 RX | PA10 | Asynchronous | RS232, 经 SP3232 到 J6-3 | 调试日志, 115200 |
 | USART6 TX | PC6 | Asynchronous | 3.3 V TTL, J3-9 | 仿真链路, 921600; 与 DCMI_D0 复用 |
 | USART6 RX | PC7 | Asynchronous | 3.3 V TTL, J3-10 | 仿真链路, 921600; 与 DCMI_D1 复用 |
-| I2C1 SCL | PB8 | I2C Fast Mode | 开漏, 3.3 V, 4.7 kΩ 上拉, U2-6 | 400 kHz; 24C02 与 MPU6050 共用 |
-| I2C1 SDA | PB9 | I2C Fast Mode | 开漏, 3.3 V, 4.7 kΩ 上拉, U2-5 | 400 kHz; 24C02 与 MPU6050 共用 |
+| I2C1 SCL | PB6 | I2C Fast Mode | 开漏, 3.3 V, 外部上拉, J3-14 | 400 kHz; 接 MPU6050 模块 |
+| I2C1 SDA | PB7 | I2C Fast Mode | 开漏, 3.3 V, 外部上拉, J3-5 | 400 kHz; 接 MPU6050 模块 |
 | TIM4 CH1 | PD12 | PWM Generation CH1 | 3.3 V PWM, J10-11 | 200 Hz, 1000-2000 µs, 电机 1 |
 | TIM4 CH2 | PD13 | PWM Generation CH2 | 3.3 V PWM, J10-10 | 200 Hz, 1000-2000 µs, 电机 2 |
 | TIM4 CH3 | PD14 | PWM Generation CH3 | 3.3 V PWM, J10-9 | 200 Hz; 与 DCMI_SCL 复用, 电机 3 |
@@ -27,8 +27,8 @@
 
 1. USART1 为 RS232 电平, 必须经 USB-RS232 转换器接 J6 的 2/3/5 脚, 不能直接接 3.3 V TTL.
 2. USART6 为 3.3 V TTL, 接 J3-9/10. PC6/PC7 与 DCMI D0/D1 复用, 使用 USART6 时禁用摄像头.
-3. I2C1 使用板载 PB8/PB9, 与 24C02 共用 4.7 kΩ 上拉. PB8/PB9 未引到排针, 需从 U2 的 5/6 脚引出 SDA/SCL.
-4. PB6 为 CAN2_TX, PB7 为 DCMI_VSYNC, 不得再作为 I2C1 使用.
+3. 板载 24C02 固定占用 PB8/PB9, 不引出到 J3/J10, 不作为外部传感器总线.
+4. I2C1 使用 J3-14 (PB6 SCL) 与 J3-5 (PB7 SDA). PB6 同时是 CAN2_TX, PB7 同时是 DCMI_VSYNC; 使用 I2C1 时必须禁用 CAN2 与 DCMI. 模块必须自带 SCL/SDA 上拉, 典型 4.7 kΩ.
 5. TIM4 使用 PD12-PD15. PD14/PD15 与 DCMI SCCB 复用, 使用 TIM4 时禁用摄像头.
 6. LED 与按键均为低有效. 按键外部已有 10 kΩ 上拉, 内部上拉可保留.
 
@@ -38,11 +38,11 @@
 | --- | --- |
 | VCC | 3.3 V |
 | GND | GND |
-| SCL | PB8, U2-6 |
-| SDA | PB9, U2-5 |
+| SCL | PB6, J3-14 |
+| SDA | PB7, J3-5 |
 | AD0 | GND |
 
-MPU6050 地址为 `0x68`, 板载 24C02 地址为 `0x50`, 两者共用 I2C1 不冲突. 模块不得接 5 V 供电.
+MPU6050 地址为 `0x68`, 板载 24C02 固定在 PB8/PB9, 不参与本总线. 模块不得接 5 V 供电.
 
 ## 4. 原理图来源
 
