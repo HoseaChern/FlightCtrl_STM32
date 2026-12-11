@@ -10,8 +10,9 @@
  * 任务与优先级:
  * Task_Control  6  5 ms   喂狗, 后续承载姿态控制
  * Task_Comm     5  1 ms   后续承载协议解析
- * Task_Status   3  100 ms LED 心跳, 复用 CubeMX defaultTask
+ * Task_Status   3  100 ms LED 心跳
  * Task_Log      2  1 s    栈高水位日志
+ * defaultTask   3  -       CubeMX 生成的空转任务, 不承载业务
  */
 
 #include "app/app_tasks.h"
@@ -53,6 +54,7 @@ static osThreadId log_handle;
  * 优先级使用 osPriority 枚举: Realtime=6, High=5, Normal=3, BelowNormal=2. */
 osThreadDef(Task_Control, App_TaskControl, osPriorityRealtime, 0, APP_STACK_CONTROL_WORDS);
 osThreadDef(Task_Comm, App_TaskComm, osPriorityHigh, 0, APP_STACK_COMM_WORDS);
+osThreadDef(Task_Status, App_TaskStatus, osPriorityNormal, 0, APP_STACK_STATUS_WORDS);
 osThreadDef(Task_Log, App_TaskLog, osPriorityBelowNormal, 0, APP_STACK_LOG_WORDS);
 
 /**
@@ -68,8 +70,7 @@ static unsigned int stack_words(osThreadId handle) {
 }
 
 /**
- * @brief 创建应用任务, 并把 defaultTask 句柄登记为 Task_Status.
- * @param status_handle_arg CubeMX 生成的 defaultTask 句柄.
+ * @brief 创建四个应用任务.
  *
  * 调用时机: MX_FREERTOS_Init() 内, 调度器启动之前. 此时创建的任务处于就绪态,
  * 但尚未运行, 与 CubeMX 创建 defaultTask 的语义一致.
@@ -77,16 +78,16 @@ static unsigned int stack_words(osThreadId handle) {
  * configASSERT 在 FreeRTOSConfig.h 中定义为死循环, 用于在堆不足或创建失败时
  * 立即停在现场, 便于调试器定位, 而不是继续运行空句柄.
  */
-void App_TasksInit(osThreadId status_handle_arg) {
-    status_handle = status_handle_arg;
-
+void App_TasksInit(void) {
     /* osThreadCreate 的第二个参数是任务参数; M0 不使用, 传 NULL. */
     control_handle = osThreadCreate(osThread(Task_Control), NULL);
     comm_handle = osThreadCreate(osThread(Task_Comm), NULL);
+    status_handle = osThreadCreate(osThread(Task_Status), NULL);
     log_handle = osThreadCreate(osThread(Task_Log), NULL);
 
     configASSERT(control_handle != NULL);
     configASSERT(comm_handle != NULL);
+    configASSERT(status_handle != NULL);
     configASSERT(log_handle != NULL);
 }
 
@@ -125,7 +126,7 @@ void App_TaskComm(void const* argument) {
 }
 
 /**
- * @brief Task_Status: 100 ms 周期任务, 复用 CubeMX 生成的 defaultTask.
+ * @brief Task_Status: 100 ms 周期任务.
  *
  * LED1 接 PE13, 低电平点亮. 每 5 个 100 ms 周期翻转一次, 即半周期 500 ms,
  * 对应 1 Hz 方波. 计数初值为 0, 第一次翻转发生在第 5 次循环.

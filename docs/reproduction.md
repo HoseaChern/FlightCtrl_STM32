@@ -37,7 +37,7 @@ git status --short
 
 目的: 建立四任务调度, LED1 1 Hz 心跳, USART1 栈高水位输出.
 
-当前 CubeMX 配置: FreeRTOS CMSIS_V1, `defaultTask` 128 词, 优先级 Normal. `Task_Control`, `Task_Comm`, `Task_Log` 在 `USER CODE` 中创建.
+当前 CubeMX 配置: FreeRTOS CMSIS_V1, `defaultTask` 128 词, 优先级 Normal, 空转不承载业务. `Task_Control`, `Task_Comm`, `Task_Status`, `Task_Log` 四个应用任务在 `USER CODE` 中创建.
 
 执行:
 

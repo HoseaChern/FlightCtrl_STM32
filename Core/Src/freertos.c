@@ -125,7 +125,7 @@ void MX_FREERTOS_Init(void) {
 
   /* USER CODE BEGIN RTOS_THREADS */
   /* add threads, ... */
-  App_TasksInit(defaultTaskHandle);
+  App_TasksInit();
   /* USER CODE END RTOS_THREADS */
 
 }
@@ -140,7 +140,11 @@ void MX_FREERTOS_Init(void) {
 void StartDefaultTask(void const * argument)
 {
   /* USER CODE BEGIN StartDefaultTask */
-  App_TaskStatus(argument);
+  /* defaultTask 留空, 仅维持 CubeMX 生成结构. */
+  for(;;)
+  {
+    osDelay(1);
+  }
   /* USER CODE END StartDefaultTask */
 }
 
