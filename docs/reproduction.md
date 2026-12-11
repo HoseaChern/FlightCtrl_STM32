@@ -101,7 +101,7 @@ pio device list
 
 ### 7.2 USART6 协议回环
 
-操作: 上位机脚本按 [设计文档 9.1 节](design.md#91-帧格式) 发送 2000 帧 `0x03`, 同时接收 `0x02`.
+操作: 上位机脚本按 [通信协议 1 节](protocol.md#1-帧格式) 发送 2000 帧 `0x03`, 同时接收 `0x02`.
 
 ```bash
 python3 tools/protocol_check.py --port "$DEV_HIL" --baud "$BAUD_HIL" --frames 2000
@@ -161,20 +161,20 @@ pio device monitor --port "$DEV_LOG" --baud "$BAUD_LOG"
 修改 `.ioc` 前先提交当前状态. 生成后检查 `git diff`, 只接受目标外设的变化.
 
 1. 打开 `FlightCtrl_STM32.ioc`.
-2. 核对时钟树: HSE 8 MHz, PLLM=4, PLLN=168, PLLP=2, PLLQ=4. 数值依据见 [设计文档 12 节](design.md#12-cubemx-配置原则).
-3. 在 USART6 的 DMA Settings 增加接收与发送请求, 方向与外设到内存设置按 [设计文档 12 节](design.md#12-cubemx-配置原则) 第 7 条.
+2. 核对时钟树: HSE 8 MHz, PLLM=4, PLLN=168, PLLP=2, PLLQ=4. 数值依据见 [软件架构 6 节](architecture.md#6-cubemx-配置原则).
+3. 在 USART6 的 DMA Settings 增加接收与发送请求, 方向与外设到内存设置按 [软件架构 6 节](architecture.md#6-cubemx-配置原则) 第 7 条.
 4. 在 NVIC 中使能 USART6 全局中断与对应 DMA 流中断, 优先级按第 8 条.
 5. 确认 SYS 的 Timebase Source 为 TIM6, TIM6 中断优先级为 15.
 6. 确认 IWDG 预分频 32, 重装值 999.
 7. 确认 RTC 使用 LSE, 异步预分频 127, 同步预分频 255.
-8. 在 FreeRTOS 中建立四个任务, 栈与优先级按 [设计文档 10.1 节](design.md#101-任务划分).
+8. 在 FreeRTOS 中建立四个任务, 栈与优先级按 [软件架构 1 节](architecture.md#1-任务划分).
 9. 在 Project Manager 勾选 `Keep User Code when re-generating` 与按外设生成 `.c/.h` 对.
 10. 生成代码后执行 `pio run`.
 
 注意:
 
 1. CubeMX 会重写 `Core/Src/main.c`, `Core/Src/freertos.c` 与 `Core/Src/stm32f4xx_it.c` 中非 USER CODE 区域. 应用代码放在 `Core/Src/app/` 与 `Core/Inc/app/`, 避免被覆盖.
-2. 重新生成后 `Drivers/` 会更新, 但 PlatformIO 实际使用框架包 HAL. 版本差异按 [设计文档 13 节](design.md#13-构建与依赖边界) 处理.
+2. 重新生成后 `Drivers/` 会更新, 但 PlatformIO 实际使用框架包 HAL. 版本差异按 [软件架构 7 节](architecture.md#7-构建与依赖边界) 处理.
 3. 修改 `.ioc` 与生成代码应在同一次提交中完成, 避免配置与源码不一致.
 
 ## 10. 静态检查

@@ -41,7 +41,7 @@
 
 步骤:
 
-1. 在 CubeMX 中为 USART6 配置接收与发送 DMA, 优先级按 [设计文档 12 节](design.md#12-cubemx-配置原则).
+1. 在 CubeMX 中为 USART6 配置接收与发送 DMA, 优先级按 [软件架构 6 节](architecture.md#6-cubemx-配置原则).
 2. 在 `Core/Src/app/protocol/` 实现帧结构, 状态机, 校验与计数.
 3. 实现 `Task_Comm` 的环形缓冲排空与快照更新.
 4. 编写 `tools/protocol_check.py`, 按 200 Hz 发送 `0x03` 并接收 `0x02`, 统计校验错误与丢包.
@@ -64,7 +64,7 @@
 
 步骤:
 
-1. 在 `Core/Src/app/drivers/mpu6050.c` 实现寄存器配置与 14 字节突发读取, 寄存器值按 [设计文档 9.5 节](design.md#95-仿真传感器的生成契约).
+1. 在 `Core/Src/app/drivers/mpu6050.c` 实现寄存器配置与 14 字节突发读取, 寄存器值按 [通信协议 5 节](protocol.md#5-仿真传感器的生成契约).
 2. 实现原始值到国际单位的换算与静止零偏标定.
 3. 在 `Core/Src/app/control/attitude.c` 实现 [设计文档 7 节](design.md#7-姿态估计) 的互补滤波.
 4. 在 `Task_Control` 中按仿真模式选择 I2C 或 `0x01` 快照.

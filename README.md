@@ -67,7 +67,9 @@ FlightCtrl_STM32/
 | 文档 | 回答的问题 |
 | --- | --- |
 | [docs/index.md](docs/index.md) | 阅读顺序与文档约定 |
-| [docs/design.md](docs/design.md) | 模型, 公式, 协议, 架构与风险 |
+| [docs/design.md](docs/design.md) | 模型, 公式, 混控, 估计, 控制与风险 |
+| [docs/protocol.md](docs/protocol.md) | 帧格式, 报文类型, 状态机与仿真契约 |
+| [docs/architecture.md](docs/architecture.md) | 任务, 预算, 故障处理与构建边界 |
 | [docs/reproduction.md](docs/reproduction.md) | 在新机器上执行的命令与验收 |
 | [docs/roadmap.md](docs/roadmap.md) | 里程碑, 步骤与验收判据 |
 | [docs/experiments.md](docs/experiments.md) | 实测值, 预测值与偏差 |

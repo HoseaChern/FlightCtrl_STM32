@@ -3,8 +3,8 @@
 本文件按 [设计文档](design.md) 中首次出现的顺序编号. 定量结论优先采用官方数据手册, 参考手册与源码. 访问日期均为 2026-12-11.
 
 1. Open Robotics. Gazebo Harmonic documentation. <https://gazebosim.org/docs/harmonic/>. 用于物理步进, 系统插件与传感器接口.
-2. Open Robotics. Gazebo Sim system plugin API, version 8. <https://gazebosim.org/api/sim/8/>. 用于上位机插件挂载点与链路力施加接口.
-3. STMicroelectronics. RM0090 Reference manual: STM32F405/415, STM32F407/417, STM32F427/437, STM32F429/439. <https://www.st.com/resource/en/reference_manual/rm0090-stm32f405415-stm32f407417-stm32f427437-and-stm32f429439-advanced-armbased-32bit-mcus-stmicroelectronics.pdf>. 用于 DMA 请求映射, USART, I2C, TIM, IWDG, RTC 与 NVIC 寄存器定义.
+2. STMicroelectronics. RM0090 Reference manual: STM32F405/415, STM32F407/417, STM32F427/437, STM32F429/439. <https://www.st.com/resource/en/reference_manual/rm0090-stm32f405415-stm32f407417-stm32f427437-and-stm32f429439-advanced-armbased-32bit-mcus-stmicroelectronics.pdf>. 用于 DMA 请求映射, USART, I2C, TIM, IWDG, RTC 与 NVIC 寄存器定义.
+3. Open Robotics. Gazebo Sim system plugin API, version 8. <https://gazebosim.org/api/sim/8/>. 用于上位机插件挂载点与链路力施加接口.
 4. InvenSense. MPU-6000 and MPU-6050 Register Map and Descriptions. <https://invensense.tdk.com/wp-content/uploads/2015/02/MPU-6000-Register-Map1.pdf>. 用于寄存器地址, 量程编码与数据格式.
 5. InvenSense. MPU-6000 and MPU-6050 Product Specification. <https://invensense.tdk.com/wp-content/uploads/2015/02/MPU-6000-Datasheet1.pdf>. 用于量程, 灵敏度, 噪声与供电参数.
 6. FreeRTOS. Customization: `configKERNEL_INTERRUPT_PRIORITY`, `configMAX_SYSCALL_INTERRUPT_PRIORITY` and `configMAX_API_CALL_INTERRUPT_PRIORITY`. <https://www.freertos.org/Documentation/02-Kernel/03-Supported-devices/02-Customization>. 用于中断优先级边界与 `FromISR` API 约束.
