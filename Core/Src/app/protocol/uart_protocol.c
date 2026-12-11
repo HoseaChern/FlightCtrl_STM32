@@ -1,0 +1,261 @@
+#include "app/protocol/uart_protocol.h"
+
+#include <string.h>
+
+#include "main.h"
+#include "usart.h"
+
+#define UART_PROTO_HEAD1 0xAAU
+#define UART_PROTO_HEAD2 0x55U
+#define UART_PROTO_ID_SENSOR 0x01U
+#define UART_PROTO_ID_TELEMETRY 0x02U
+#define UART_PROTO_ID_SETPOINT 0x03U
+
+#define UART_RX_DMA_SIZE 256U
+#define UART_RING_SIZE 1024U
+#define UART_RING_MASK (UART_RING_SIZE - 1U)
+
+typedef enum { RX_HEAD1 = 0, RX_HEAD2, RX_LEN, RX_BODY, RX_CHECKSUM } RxState;
+
+static DMA_HandleTypeDef hdma_usart6_rx;
+static DMA_HandleTypeDef hdma_usart6_tx;
+static uint8_t rx_dma_buf[UART_RX_DMA_SIZE];
+static uint8_t tx_dma_buf[UART_PROTO_FRAME_LEN];
+static uint16_t rx_old_pos;
+
+static uint8_t ring_buf[UART_RING_SIZE];
+static volatile uint16_t ring_head;
+static volatile uint16_t ring_tail;
+
+static uint8_t frame[UART_PROTO_FRAME_LEN];
+static uint16_t frame_idx;
+static RxState rx_state;
+
+static UartProtocolSensor sensor;
+static UartProtocolSetpoint setpoint;
+static UartProtocolStats stats;
+static uint8_t last_cnt[4];
+static uint8_t have_last[4];
+static uint8_t tx_cnt;
+
+static uint16_t rd_u16(const uint8_t* p) {
+    return (uint16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8));
+}
+
+static void wr_u16(uint8_t* p, uint16_t v) {
+    p[0] = (uint8_t)(v & 0xFFU);
+    p[1] = (uint8_t)(v >> 8);
+}
+
+static void ring_push(uint8_t byte) {
+    uint16_t next = (uint16_t)((ring_head + 1U) & UART_RING_MASK);
+    if (next == ring_tail) {
+        stats.overflow++;
+        return;
+    }
+    ring_buf[ring_head] = byte;
+    ring_head = next;
+}
+
+static void ring_push_range(uint16_t start, uint16_t len) {
+    for (uint16_t i = 0U; i < len; i++) {
+        ring_push(rx_dma_buf[(start + i) % UART_RX_DMA_SIZE]);
+    }
+}
+
+static void dispatch_frame(void) {
+    uint8_t id = frame[3];
+    uint8_t cnt = frame[4];
+    uint8_t slot = 3U;
+
+    if (id == UART_PROTO_ID_SENSOR) {
+        slot = 1U;
+        sensor.ax = (int16_t)rd_u16(&frame[5]);
+        sensor.ay = (int16_t)rd_u16(&frame[7]);
+        sensor.az = (int16_t)rd_u16(&frame[9]);
+        sensor.gx = (int16_t)rd_u16(&frame[11]);
+        sensor.gy = (int16_t)rd_u16(&frame[13]);
+        sensor.gz = (int16_t)rd_u16(&frame[15]);
+    } else if (id == UART_PROTO_ID_SETPOINT) {
+        slot = 3U;
+        setpoint.roll_cdeg = (int16_t)rd_u16(&frame[5]);
+        setpoint.pitch_cdeg = (int16_t)rd_u16(&frame[7]);
+        setpoint.yaw_cdeg = (int16_t)rd_u16(&frame[9]);
+        setpoint.throttle_us = rd_u16(&frame[11]);
+    } else {
+        return;
+    }
+
+    if (have_last[slot] != 0U && cnt != (uint8_t)(last_cnt[slot] + 1U)) {
+        stats.lost++;
+    }
+    last_cnt[slot] = cnt;
+    have_last[slot] = 1U;
+    stats.last_cnt = cnt;
+    stats.valid++;
+}
+
+static void rx_byte(uint8_t byte) {
+    switch (rx_state) {
+    case RX_HEAD1:
+        if (byte == UART_PROTO_HEAD1) {
+            frame[0] = byte;
+            rx_state = RX_HEAD2;
+        }
+        break;
+    case RX_HEAD2:
+        if (byte == UART_PROTO_HEAD2) {
+            frame[1] = byte;
+            rx_state = RX_LEN;
+        } else {
+            rx_state = RX_HEAD1;
+        }
+        break;
+    case RX_LEN:
+        if (byte == UART_PROTO_FRAME_LEN) {
+            frame[2] = byte;
+            frame_idx = 3U;
+            rx_state = RX_BODY;
+        } else {
+            rx_state = RX_HEAD1;
+        }
+        break;
+    case RX_BODY:
+        frame[frame_idx++] = byte;
+        if (frame_idx == (UART_PROTO_FRAME_LEN - 1U)) {
+            rx_state = RX_CHECKSUM;
+        }
+        break;
+    case RX_CHECKSUM: {
+        uint8_t sum = 0U;
+        frame[UART_PROTO_FRAME_LEN - 1U] = byte;
+        for (uint16_t i = 0U; i < UART_PROTO_FRAME_LEN; i++) {
+            sum ^= frame[i];
+        }
+        if (sum == 0U) {
+            dispatch_frame();
+        } else {
+            stats.checksum_error++;
+        }
+        rx_state = RX_HEAD1;
+        break;
+    }
+    default:
+        rx_state = RX_HEAD1;
+        break;
+    }
+}
+
+void UartProtocol_Init(void) {
+    __HAL_RCC_DMA2_CLK_ENABLE();
+
+    hdma_usart6_rx.Instance = DMA2_Stream1;
+    hdma_usart6_rx.Init.Channel = DMA_CHANNEL_5;
+    hdma_usart6_rx.Init.Direction = DMA_PERIPH_TO_MEMORY;
+    hdma_usart6_rx.Init.PeriphInc = DMA_PINC_DISABLE;
+    hdma_usart6_rx.Init.MemInc = DMA_MINC_ENABLE;
+    hdma_usart6_rx.Init.PeriphDataAlignment = DMA_PDATAALIGN_BYTE;
+    hdma_usart6_rx.Init.MemDataAlignment = DMA_MDATAALIGN_BYTE;
+    hdma_usart6_rx.Init.Mode = DMA_CIRCULAR;
+    hdma_usart6_rx.Init.Priority = DMA_PRIORITY_HIGH;
+    hdma_usart6_rx.Init.FIFOMode = DMA_FIFOMODE_DISABLE;
+    if (HAL_DMA_Init(&hdma_usart6_rx) != HAL_OK) {
+        Error_Handler();
+    }
+    __HAL_LINKDMA(&huart6, hdmarx, hdma_usart6_rx);
+
+    hdma_usart6_tx.Instance = DMA2_Stream6;
+    hdma_usart6_tx.Init.Channel = DMA_CHANNEL_5;
+    hdma_usart6_tx.Init.Direction = DMA_MEMORY_TO_PERIPH;
+    hdma_usart6_tx.Init.PeriphInc = DMA_PINC_DISABLE;
+    hdma_usart6_tx.Init.MemInc = DMA_MINC_ENABLE;
+    hdma_usart6_tx.Init.PeriphDataAlignment = DMA_PDATAALIGN_BYTE;
+    hdma_usart6_tx.Init.MemDataAlignment = DMA_MDATAALIGN_BYTE;
+    hdma_usart6_tx.Init.Mode = DMA_NORMAL;
+    hdma_usart6_tx.Init.Priority = DMA_PRIORITY_MEDIUM;
+    hdma_usart6_tx.Init.FIFOMode = DMA_FIFOMODE_DISABLE;
+    if (HAL_DMA_Init(&hdma_usart6_tx) != HAL_OK) {
+        Error_Handler();
+    }
+    __HAL_LINKDMA(&huart6, hdmatx, hdma_usart6_tx);
+
+    HAL_NVIC_SetPriority(DMA2_Stream1_IRQn, 5, 0);
+    HAL_NVIC_EnableIRQ(DMA2_Stream1_IRQn);
+    HAL_NVIC_SetPriority(DMA2_Stream6_IRQn, 5, 0);
+    HAL_NVIC_EnableIRQ(DMA2_Stream6_IRQn);
+
+    rx_old_pos = 0U;
+    if (HAL_UARTEx_ReceiveToIdle_DMA(&huart6, rx_dma_buf, UART_RX_DMA_SIZE) != HAL_OK) {
+        Error_Handler();
+    }
+}
+
+void UartProtocol_Process(void) {
+    while (ring_tail != ring_head) {
+        uint8_t byte = ring_buf[ring_tail];
+        ring_tail = (uint16_t)((ring_tail + 1U) & UART_RING_MASK);
+        rx_byte(byte);
+    }
+}
+
+void UartProtocol_SendTelemetry(void) {
+    if (huart6.gState != HAL_UART_STATE_READY) {
+        return;
+    }
+
+    tx_dma_buf[0] = UART_PROTO_HEAD1;
+    tx_dma_buf[1] = UART_PROTO_HEAD2;
+    tx_dma_buf[2] = UART_PROTO_FRAME_LEN;
+    tx_dma_buf[3] = UART_PROTO_ID_TELEMETRY;
+    tx_dma_buf[4] = tx_cnt++;
+    wr_u16(&tx_dma_buf[5], 1000U);
+    wr_u16(&tx_dma_buf[7], 1000U);
+    wr_u16(&tx_dma_buf[9], 1000U);
+    wr_u16(&tx_dma_buf[11], 1000U);
+    tx_dma_buf[13] = 0U;
+    tx_dma_buf[14] = 0U;
+    wr_u16(&tx_dma_buf[15], stats.last_cnt);
+    wr_u16(&tx_dma_buf[17], 0U);
+    tx_dma_buf[19] = 0U;
+    for (uint16_t i = 0U; i < (UART_PROTO_FRAME_LEN - 1U); i++) {
+        tx_dma_buf[19] ^= tx_dma_buf[i];
+    }
+
+    (void)HAL_UART_Transmit_DMA(&huart6, tx_dma_buf, UART_PROTO_FRAME_LEN);
+}
+
+void UartProtocol_GetSensor(UartProtocolSensor* out) { *out = sensor; }
+
+void UartProtocol_GetSetpoint(UartProtocolSetpoint* out) { *out = setpoint; }
+
+UartProtocolStats UartProtocol_GetStats(void) { return stats; }
+
+void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef* huart, uint16_t Size) {
+    (void)Size;
+    if (huart->Instance != USART6) {
+        return;
+    }
+
+    uint16_t pos = (uint16_t)(UART_RX_DMA_SIZE - __HAL_DMA_GET_COUNTER(huart->hdmarx));
+    if (pos == rx_old_pos) {
+        return;
+    }
+    if (pos > rx_old_pos) {
+        ring_push_range(rx_old_pos, (uint16_t)(pos - rx_old_pos));
+    } else {
+        ring_push_range(rx_old_pos, (uint16_t)(UART_RX_DMA_SIZE - rx_old_pos));
+        ring_push_range(0U, pos);
+    }
+    rx_old_pos = pos;
+}
+
+void HAL_UART_ErrorCallback(UART_HandleTypeDef* huart) {
+    if (huart->Instance == USART6) {
+        rx_old_pos = 0U;
+        (void)HAL_UARTEx_ReceiveToIdle_DMA(&huart6, rx_dma_buf, UART_RX_DMA_SIZE);
+    }
+}
+
+void DMA2_Stream1_IRQHandler(void) { HAL_DMA_IRQHandler(&hdma_usart6_rx); }
+
+void DMA2_Stream6_IRQHandler(void) { HAL_DMA_IRQHandler(&hdma_usart6_tx); }

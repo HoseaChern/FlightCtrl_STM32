@@ -17,6 +17,8 @@
 
 #include "app/app_tasks.h"
 
+#include "app/protocol/uart_protocol.h"
+
 #include <stdio.h>
 #include <string.h>
 
@@ -79,6 +81,8 @@ static unsigned int stack_words(osThreadId handle) {
  * 立即停在现场, 便于调试器定位, 而不是继续运行空句柄.
  */
 void App_TasksInit(void) {
+    UartProtocol_Init();
+
     /* osThreadCreate 的第二个参数是任务参数; M0 不使用, 传 NULL. */
     control_handle = osThreadCreate(osThread(Task_Control), NULL);
     comm_handle = osThreadCreate(osThread(Task_Comm), NULL);
@@ -107,6 +111,7 @@ void App_TaskControl(void const* argument) {
 
     for (;;) {
         HAL_IWDG_Refresh(&hiwdg);
+        UartProtocol_SendTelemetry();
         vTaskDelay(pdMS_TO_TICKS(APP_TASK_CONTROL_PERIOD_MS));
     }
 }
@@ -121,6 +126,7 @@ void App_TaskComm(void const* argument) {
     (void)argument;
 
     for (;;) {
+        UartProtocol_Process();
         vTaskDelay(pdMS_TO_TICKS(APP_TASK_COMM_PERIOD_MS));
     }
 }

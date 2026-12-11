@@ -29,7 +29,7 @@
 | CubeMX 外设骨架 | 已完成 | `FlightCtrl_STM32.ioc`, `Core/` |
 | PlatformIO 构建 | 已完成 | `pio run` 输出 `SUCCESS` |
 | 应用层任务 | 已完成 | M0 四任务与 LED 心跳, 板上审核通过 |
-| 通信协议 | 未开始 | 无协议实现文件 |
+| 通信协议 | M1 代码完成, 待审核 | `Core/Src/app/protocol/`, `tools/protocol_check.py` |
 | 姿态与控制 | 未开始 | 无控制实现文件 |
 | Gazebo 上位机 | 未开始 | 仓库内无上位机代码 |
 

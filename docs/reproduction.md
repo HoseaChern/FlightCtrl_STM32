@@ -60,13 +60,11 @@ python3 tools/serial_capture.py --port "$DEV_LOG" --baud "$BAUD_LOG" --seconds 6
 
 目的: USART6 DMA 循环接收, 20 字节帧收发, 校验与丢包统计.
 
-CubeMX 配置:
+配置:
 
-1. USART6 波特率 921600, 8N1.
-2. USART6_RX 使用 DMA2 Stream1 Channel5, Circular, Byte.
-3. USART6_TX 使用 DMA2 Stream6 Channel5, Normal, Byte.
-4. NVIC 使能 USART6 与 DMA2 Stream1/6, 抢占优先级 5.
-5. 重新生成代码, 确认 `.ioc` 与生成代码一致.
+1. USART6 波特率 921600, 8N1, 由 CubeMX 生成.
+2. DMA2 Stream1 Channel5 接收, Circular, Byte; DMA2 Stream6 Channel5 发送, Normal, Byte.
+3. DMA 与 NVIC 在 `UartProtocol_Init()` 中配置, 位于 `USER CODE` 应用层, CubeMX 重新生成后保留.
 
 执行:
 
@@ -84,7 +82,7 @@ python3 tools/protocol_check.py --port "$DEV_HIL" --baud "$BAUD_HIL" --frames 20
 1. `experiments/run/m1_build.log` 最后一行包含 `SUCCESS`.
 2. `experiments/run/m1_protocol.log` 中校验错误为 0.
 3. `experiments/run/m1_protocol.log` 中丢包率小于 0.1%.
-4. 帧间隔为 $5\ \text{ms} \pm 0.5\ \text{ms}$.
+4. 平均帧间隔为 $5\ \text{ms} \pm 0.5\ \text{ms}$; USB 批量上报会造成个别 10 ms 间隔, 不作为失败判据.
 
 ## 3. M2 传感器与姿态
 
