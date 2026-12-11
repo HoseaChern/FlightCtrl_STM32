@@ -1,0 +1,120 @@
+# 故障排查
+
+## 构建阶段
+
+### `missing SConscript file 'add_fpu_link_flags.py'`
+
+现象: `pio run` 在配置阶段失败, 输出 `*** missing SConscript file 'add_fpu_link_flags.py'`.
+
+原因: `platformio.ini` 的 `extra_scripts` 引用了不存在的脚本.
+
+处理: 确认仓库根目录存在 `add_fpu_link_flags.py`, 内容向 `LINKFLAGS` 追加 `-mfloat-abi=hard` 与 `-mfpu=fpv4-sp-d16`. 已在本仓库修复.
+
+预防: 复制或移动工程时同步 `extra_scripts` 引用的脚本.
+
+### 修改 `Drivers/` 后编译产物不变
+
+现象: 修改 `Drivers/STM32F4xx_HAL_Driver/Src/` 中的文件, 重新编译后行为不变.
+
+原因: PlatformIO 的 `framework = stm32cube` 使用框架包中的 HAL 源码, 仓库 `Drivers/` 不参与 `pio run` 构建.
+
+处理: 确认是否需要修改 HAL. 需要时先统一构建路径, 或在应用层规避. 当前版本以框架包 1.28.3 为准.
+
+### 硬浮点未生效
+
+现象: 反汇编显示 `__aeabi_fadd` 等软浮点调用, 或控制任务耗时异常偏高.
+
+原因: 链接参数缺少硬浮点 ABI, 或编译参数仍为 `-mfloat-abi=soft`.
+
+处理: 检查 `platformio.ini` 的 `build_unflags` 与 `build_flags`, 以及 `add_fpu_link_flags.py` 是否被加载. 用 `readelf -A` 确认 ELF 属性包含 `Tag_ABI_VFP_args: VFP registers`.
+
+## 运行阶段
+
+### 调度器启动后 `HAL_Delay()` 永久阻塞
+
+现象: 调用 `HAL_Delay()` 后程序停住, 看门狗复位.
+
+原因: FreeRTOS 与 HAL 共用 SysTick. 调度器启动后 SysTick 由内核接管, `uwTick` 不再递增.
+
+处理: 把 SYS 的 Timebase Source 改为 TIM6, 确认 `HAL_TIM_PeriodElapsedCallback()` 中调用 `HAL_IncTick()`. 当前 `.ioc` 已配置.
+
+### 调整 TIM6 优先级为 0 后控制抖动增大
+
+现象: 控制周期抖动变大, 或高优先级中断延迟增加.
+
+原因: TIM6 优先级 0 使其不可被 FreeRTOS 临界区屏蔽, 会抢占控制相关中断.
+
+处理: 恢复 TIM6 优先级为 15. HAL 时基只需单调递增, 允许被短暂屏蔽. 旧计划书要求优先级 0 的结论不成立, 已在本仓库修正.
+
+### 上电后反复复位
+
+现象: 程序运行不到 1 s 即复位, 重启计数持续增加.
+
+原因: IWDG 在 `MX_IWDG_Init()` 中启动, 首个喂狗周期之前的初始化或阻塞超过 1 s.
+
+处理: 用 GPIO 翻转测量启动到首个 `Task_Control` 的时间. 缩短启动日志, 移除阻塞延时, 或提高 IWDG 超时. 不得在中断中喂狗.
+
+### 高波特率下串口丢字节
+
+现象: USART6 接收偶发丢字节, `ORE` 标志置位, 校验错误增加.
+
+原因: 921600 bps 下逐字节中断频率约 $9.2\times10^4$ 次/s, 中断延迟导致数据覆盖.
+
+处理: 改用 DMA 循环接收加 IDLE 中断. 增大环形缓冲到至少 100 ms 数据量. 检查 DMA 中断优先级是否低于 USART6.
+
+### I2C 读取 NACK 或总线锁死
+
+现象: `HAL_I2C_Mem_Read()` 返回 `HAL_ERROR`, 或 SDA 持续低电平.
+
+原因: 上拉缺失, 地址错误, 供电不足, 或从机在传输中复位导致总线状态机失步.
+
+处理:
+
+1. 确认 PB6/PB7 有 4.7 kΩ 上拉, 器件地址为 `0x68`.
+2. 读 `WHO_AM_I` (`0x75`) 验证链路.
+3. 总线锁死时关闭 I2C, 配置 SCL 为推挽输出, 发送 9 个时钟脉冲, 再重新初始化.
+
+### HardFault 或随机重启
+
+现象: 进入 `HardFault_Handler`, 或栈溢出钩子触发.
+
+原因: 任务栈不足, 中断中调用阻塞 API, 或数组越界.
+
+处理:
+
+1. 打开 `configCHECK_FOR_STACK_OVERFLOW=2` 与 `configUSE_MALLOC_FAILED_HOOK=1`.
+2. 打印各任务 `uxTaskGetStackHighWaterMark()`.
+3. 检查中断服务函数是否只调用 `FromISR` 版本 API.
+4. 用 `configASSERT` 定位优先级或临界区错误.
+
+### FreeRTOS 堆分配失败
+
+现象: `pvPortMalloc()` 返回空, 任务创建失败.
+
+原因: `configTOTAL_HEAP_SIZE` 为 15360 B, 任务栈与队列总和超限.
+
+处理: 按 [设计文档 10.4 节](design.md#104-内存预算) 核对预算, 减小栈或队列, 或提高堆大小并重新评估 RAM.
+
+## 工程阶段
+
+### CubeMX 重新生成后应用代码丢失
+
+现象: `main.c` 或 `freertos.c` 中的自定义代码消失.
+
+原因: 代码写在了非 USER CODE 区域, 或未勾选 `Keep User Code when re-generating`.
+
+处理: 应用代码放在 `Core/Src/app/` 与 `Core/Inc/app/`. 生成前提交, 生成后 `git diff` 检查.
+
+### J-Link 烧录失败
+
+现象: `pio run -t upload` 报无法连接目标.
+
+原因: 调试器被占用, 目标未供电, 或接口速率过高.
+
+处理: 关闭其他调试会话, 确认 SWDIO/SWCLK 与 GND 连接, 降低 `upload_speed`, 检查 `pio device list`.
+
+### `markdownlint-cli2` 报错
+
+现象: 提交前检查出现列表符号, 表格空行或围栏空行错误.
+
+处理: 按输出行号修正. 表格对齐由编辑器扩展处理, 不纳入检查. 命令见 [复现文档 10 节](reproduction.md#10-静态检查).

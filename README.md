@@ -1,0 +1,75 @@
+# FlightCtrl_STM32
+
+以 STM32F407VET6 为核心的四旋翼飞控硬件在环 (HIL) 原型. 下位机运行完整飞控逻辑: MPU6050 原始数据读取, 姿态估计, 串级 PID, X 型混控与四路 PWM 输出. 上位机运行 Gazebo Harmonic 物理模型, 通过 USART6 与下位机交换定长二进制报文.
+
+**项目定位**: 用同一套下位机代码同时支持实物与仿真. 仿真时上位机只替换传感器原始数据与执行器作用点, 不替换姿态估计与控制路径.
+
+## 目标与非目标
+
+目标:
+
+1. 建立 STM32F407 + FreeRTOS 的 200 Hz 姿态控制闭环.
+2. 以 MPU6050 原始六轴数据为唯一传感器输入, 仿真与实物同构.
+3. 用 Gazebo Harmonic 验证混控矩阵, 推力模型与姿态响应.
+4. 实现看门狗, 通信超时与重启计数三项故障处理.
+
+非目标:
+
+1. 位置控制, 自主航线与避障.
+2. 磁力计定航, 绝对偏航保持.
+3. 遥控接收机与地面站协议栈.
+4. 机械结构与气动参数辨识.
+
+详细边界见 [设计文档](docs/design.md).
+
+## 当前状态
+
+| 阶段 | 状态 | 依据 |
+| --- | --- | --- |
+| CubeMX 外设骨架 | 已完成 | `FlightCtrl_STM32.ioc`, `Core/` |
+| PlatformIO 构建 | 已完成 | `pio run` 输出 `SUCCESS` |
+| 应用层任务 | 未开始 | `Core/Src/freertos.c` 仅 `defaultTask` |
+| 通信协议 | 未开始 | 无协议实现文件 |
+| 姿态与控制 | 未开始 | 无控制实现文件 |
+| Gazebo 上位机 | 未开始 | 仓库内无上位机代码 |
+
+里程碑与验收见 [路线图](docs/roadmap.md).
+
+## 快速自检
+
+在工作区根目录执行:
+
+```bash
+pio run
+```
+
+预期最后一行包含 `SUCCESS`. 完整构建, 烧录与台架测试步骤见 [复现文档](docs/reproduction.md).
+
+## 仓库地图
+
+```text
+FlightCtrl_STM32/
+├── Core/
+│   ├── Inc/                 # CubeMX 生成头文件
+│   └── Src/                 # CubeMX 生成源码, main.c, freertos.c
+├── Drivers/                 # STM32F4 HAL 与 CMSIS, CubeMX 导出备份
+├── Middlewares/             # FreeRTOS 源码
+├── docs/                    # 设计, 复现, 实验, 排障与参考
+├── experiments/logs/        # 只读实验归档
+├── FlightCtrl_STM32.ioc     # CubeMX 工程配置
+├── platformio.ini           # PlatformIO 构建入口
+├── add_fpu_link_flags.py    # 硬浮点链接参数
+└── Makefile                 # CubeMX 导出, 当前不作为构建入口
+```
+
+## 文档索引
+
+| 文档 | 回答的问题 |
+| --- | --- |
+| [docs/index.md](docs/index.md) | 阅读顺序与文档约定 |
+| [docs/design.md](docs/design.md) | 模型, 公式, 协议, 架构与风险 |
+| [docs/reproduction.md](docs/reproduction.md) | 在新机器上执行的命令与验收 |
+| [docs/roadmap.md](docs/roadmap.md) | 里程碑, 步骤与验收判据 |
+| [docs/experiments.md](docs/experiments.md) | 实测值, 预测值与偏差 |
+| [docs/troubleshooting.md](docs/troubleshooting.md) | 故障现象与诊断 |
+| [docs/references.md](docs/references.md) | 一手来源与访问日期 |
