@@ -18,5 +18,5 @@ Building in release mode
 Checking size .pio/build/genericSTM32F407VET6/firmware.elf
 Advanced Memory Usage is available via "PlatformIO Home > Project Inspect"
 RAM:   [=         ]  13.0% (used 17020 bytes from 131072 bytes)
-Flash: [          ]   3.2% (used 16640 bytes from 514288 bytes)
-========================= [SUCCESS] Took 0.58 seconds =========================
+Flash: [          ]   3.3% (used 16736 bytes from 514288 bytes)
+========================= [SUCCESS] Took 0.57 seconds =========================
