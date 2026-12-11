@@ -55,3 +55,4 @@
 | 改动 | 采用方案 A: `.ioc` 将 I2C1 从 PB6/PB7 改为 PB8/PB9, `Core/Src/i2c.c` 同步修改 |
 | 原因 | 原理图板载 I2C1 为 PB8/PB9, 带 4.7 kΩ 上拉, 不占用 CAN2 与 DCMI; PB6/PB7 无板载上拉 |
 | 影响面 | MPU6050 必须从 U2 的 5/6 脚引出 SDA/SCL; 不可再使用 J3-14/J3-5 接传感器; 构建通过, Flash 变为 13100 B |
+| 验证 | `pio run` 输出 `SUCCESS`; 当前主机未安装 CubeMX, `.ioc` 与 `Core/Src/i2c.c` 为手工同步, 下次用 CubeMX 打开时需核对引脚与生成代码 |
