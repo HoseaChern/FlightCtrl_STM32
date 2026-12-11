@@ -54,7 +54,7 @@ FlightCtrl_STM32/
 │   └── Src/                 # CubeMX 生成源码, main.c, freertos.c
 ├── Drivers/                 # STM32F4 HAL 与 CMSIS, CubeMX 导出备份
 ├── Middlewares/             # FreeRTOS 源码
-├── docs/                    # 设计, 复现, 实验, 排障与参考
+├── docs/                    # 硬件, 设计, 协议, 架构, 复现, 实验, 排障与参考
 ├── experiments/logs/        # 只读实验归档
 ├── FlightCtrl_STM32.ioc     # CubeMX 工程配置
 ├── platformio.ini           # PlatformIO 构建入口
@@ -67,6 +67,7 @@ FlightCtrl_STM32/
 | 文档 | 回答的问题 |
 | --- | --- |
 | [docs/index.md](docs/index.md) | 阅读顺序与文档约定 |
+| [docs/hardware.md](docs/hardware.md) | 板卡电源, 引脚定义, 接插件与硬件冲突 |
 | [docs/design.md](docs/design.md) | 模型, 公式, 混控, 估计, 控制与风险 |
 | [docs/protocol.md](docs/protocol.md) | 帧格式, 报文类型, 状态机与仿真契约 |
 | [docs/architecture.md](docs/architecture.md) | 任务, 预算, 故障处理与构建边界 |

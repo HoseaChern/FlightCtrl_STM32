@@ -19,17 +19,18 @@
 
 步骤:
 
-1. 按 [复现文档 9 节](reproduction.md#9-cubemx-修改与再生成) 在 CubeMX 中建立四个任务, 生成代码.
-2. 在 `Core/Src/app/` 建立应用层目录与空实现, 在 `Core/Src/freertos.c` 的 USER CODE 区注册任务入口.
-3. 实现 `Task_Status` 的 LED1 翻转与 `Task_Control` 的 5 ms 周期空转.
-4. 在每个任务中记录栈高水位, 通过 USART1 每秒打印一次.
+1. 按 [硬件与引脚定义](hardware.md) 第 9 节完成上电前检查, 确认 3.3 V, 上拉与按键电平.
+2. 按 [复现文档 9 节](reproduction.md#9-cubemx-修改与再生成) 在 CubeMX 中建立四个任务, 生成代码.
+3. 在 `Core/Src/app/` 建立应用层目录与空实现, 在 `Core/Src/freertos.c` 的 USER CODE 区注册任务入口.
+4. 实现 `Task_Status` 的 LED1 翻转与 `Task_Control` 的 5 ms 周期空转.
+5. 在每个任务中记录栈高水位, 通过 USART1 每秒打印一次.
 
 产物: `Core/Src/app/`, 四个任务入口, 启动日志.
 
 验收:
 
 1. `pio run` 输出 `SUCCESS`.
-2. 示波器测 PE13 半周期 $0.5\ \text{s} \pm 50\ \text{ms}$.
+2. 示波器测 PE13 半周期 $0.5\ \text{s} \pm 50\ \text{ms}$. LED1 为低电平点亮, 初始高电平为灭.
 3. USART1 日志显示四个任务栈高水位均大于 30%.
 4. 连续运行 1 小时无 HardFault.
 
@@ -62,6 +63,8 @@
 
 目标: 完成 MPU6050 初始化, 原始数据读取, 量程换算与互补滤波, 仿真与实物走同一路径.
 
+前置: 按 [硬件与引脚定义](hardware.md) 第 6, 7 节确认 I2C1 采用方案 A (PB8/PB9) 或方案 B (PB6/PB7), 把选择写入决策日志. 未确认前不得开始接线与驱动调试.
+
 步骤:
 
 1. 在 `Core/Src/app/drivers/mpu6050.c` 实现寄存器配置与 14 字节突发读取, 寄存器值按 [通信协议 5 节](protocol.md#5-仿真传感器的生成契约).
@@ -79,6 +82,7 @@
 3. 偏航漂移小于 $5^\circ/\text{min}$.
 4. I2C 单次读取耗时小于 $0.6\ \text{ms}$.
 5. 仿真模式与实物模式在相同输入下姿态输出差值小于 $2^\circ$.
+6. 3.3 V 供电在 3.2-3.4 V 之间, I2C 上拉电阻与所选方案一致.
 
 注意: 偏航无绝对参考, 验收只测漂移率, 不测绝对航向.
 
@@ -91,7 +95,7 @@
 1. 在 `Core/Src/app/control/pid.c` 实现 [设计文档 8 节](design.md#8-串级-pid) 的外环与内环, 含抗饱和与偏航回绕.
 2. 在 `Core/Src/app/control/mixer.c` 按 [设计文档 6 节](design.md#6-x-型混控) 展开分配律, 实现逐电机钳位与饱和标志.
 3. 在 `Core/Src/app/drivers/motor.c` 实现微秒到 TIM4 CCR 的映射.
-4. 台架测量 PWM 频率, 脉宽与四通道一致性.
+4. 台架测量 PWM 频率, 脉宽与四通道一致性. 四路输出为 PD12-PD15, 对应 J10-11/10/9/8.
 5. 接入上位机, 先单轴阶跃, 再三轴联调, 最后悬停.
 
 产物: `Core/Src/app/control/pid.c`, `Core/Src/app/control/mixer.c`, `Core/Src/app/drivers/motor.c`.

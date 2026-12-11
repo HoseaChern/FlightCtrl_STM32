@@ -4,12 +4,13 @@
 
 1. 读 [README](../README.md), 获取定位, 当前状态与最短自检.
 2. 读本文件, 确认文档职责与当前阶段.
-3. 读 [设计文档](design.md), 理解模型, 公式与控制律.
-4. 读 [通信协议](protocol.md), 确认帧格式与数据语义.
-5. 读 [软件架构](architecture.md), 确认任务划分与资源预算.
-6. 读 [复现文档](reproduction.md), 执行构建, 烧录与台架测试.
-7. 读 [路线图](roadmap.md), 确认下一步与验收判据.
-8. 实测后把数值写入 [实验文档](experiments.md), 原始日志归档到 `experiments/logs/`.
+3. 读 [硬件与引脚定义](hardware.md), 确认板卡引脚, 电平与接线约束.
+4. 读 [设计文档](design.md), 理解模型, 公式与控制律.
+5. 读 [通信协议](protocol.md), 确认帧格式与数据语义.
+6. 读 [软件架构](architecture.md), 确认任务划分与资源预算.
+7. 读 [复现文档](reproduction.md), 执行构建, 烧录与台架测试.
+8. 读 [路线图](roadmap.md), 确认下一步与验收判据.
+9. 实测后把数值写入 [实验文档](experiments.md), 原始日志归档到 `experiments/logs/`.
 
 ## 文档职责
 
@@ -17,6 +18,7 @@
 | --- | --- | --- |
 | `README.md` | 顶层定位, 状态, 仓库地图 | 推导, 逐条命令, 故障排除 |
 | `docs/index.md` | 阅读路径与文档约定 | 技术结论 |
+| `docs/hardware.md` | 板卡电源, 引脚, 接插件, 电气约束 | 控制律推导, 实测结果 |
 | `docs/design.md` | 假设, 公式, 混控, 估计, 控制, 风险 | 实测数值, 可复制命令 |
 | `docs/protocol.md` | 帧格式, 报文, 状态机, 仿真契约 | 控制律推导 |
 | `docs/architecture.md` | 任务, 预算, 故障, 配置, 构建边界 | 控制律推导 |
@@ -30,7 +32,7 @@
 
 1. 命令只写在 `reproduction.md`, 其他文档用链接引用.
 2. 实测数值只写在 `experiments.md`, 设计文档只给公式与预测.
-3. 模型与控制公式写在 `design.md`, 协议定义写在 `protocol.md`, 任务与配置写在 `architecture.md`, 其他文档引用锚点.
+3. 模型与控制公式写在 `design.md`, 引脚与电气定义写在 `hardware.md`, 协议定义写在 `protocol.md`, 任务与配置写在 `architecture.md`, 其他文档引用锚点.
 4. 里程碑判据只写在 `roadmap.md`, 实验文档按同一判据记录结果.
 5. 机器相关变量 (串口设备, 烧录器, 工作目录) 集中在 `reproduction.md` 的环境一节.
 
@@ -44,6 +46,7 @@
 2. 文档链接与锚点可达.
 3. `markdownlint-cli2` 无错误.
 4. 设计参数与 `.ioc`, `platformio.ini`, 代码一致.
+5. 引脚定义与 `hardware.md` 及原理图一致.
 
 ## 变更控制
 

@@ -1,6 +1,6 @@
 # 软件架构
 
-本文件定义任务划分, 时间与内存预算, 故障处理, CubeMX 配置原则与构建依赖边界. 模型与公式见 [设计文档](design.md), 协议见 [通信协议](protocol.md).
+本文件定义任务划分, 时间与内存预算, 故障处理, CubeMX 配置原则与构建依赖边界. 模型与公式见 [设计文档](design.md), 引脚与电平见 [硬件与引脚定义](hardware.md), 协议见 [通信协议](protocol.md).
 
 ## 1. 任务划分
 
@@ -87,18 +87,18 @@ LED1 正常以 1 Hz 翻转. 以下任一条件成立时切换为 2 Hz:
 
 ## 6. CubeMX 配置原则
 
-本节只给因果依据与关键数值, 操作步骤见 [复现文档](reproduction.md).
+本节只给因果依据与关键数值, 操作步骤见 [复现文档](reproduction.md), 引脚定义见 [硬件与引脚定义](hardware.md).
 
-1. 时钟: HSE 8 MHz, PLLM=4, PLLN=168, PLLP=2, PLLQ=4 [9]. 验算: $8/4=2\ \text{MHz}$, $2\times168=336\ \text{MHz}$, $336/2=168\ \text{MHz}$. VCO 输入 2 MHz 处于推荐区间.
+1. 时钟: HSE 8 MHz (PH0/PH1), LSE 32.768 kHz (PC14/PC15), PLLM=4, PLLN=168, PLLP=2, PLLQ=4 [9]. 验算: $8/4=2\ \text{MHz}$, $2\times168=336\ \text{MHz}$, $336/2=168\ \text{MHz}$. VCO 输入 2 MHz 处于推荐区间.
 2. 总线: AHB /1, APB1 /4 (42 MHz, 定时器 84 MHz), APB2 /2 (84 MHz, 定时器 168 MHz).
-3. TIM4: PSC=167, ARR=2499, 计数时钟 $84\ \text{MHz}/168=500\ \text{kHz}$, PWM 频率 $500\ \text{kHz}/2500=200\ \text{Hz}$.
+3. TIM4: PSC=167, ARR=2499, 计数时钟 $84\ \text{MHz}/168=500\ \text{kHz}$, PWM 频率 $500\ \text{kHz}/2500=200\ \text{Hz}$. 四路输出为 PD12-PD15, 引至 J10-11/10/9/8. PD14/PD15 与 DCMI SCCB 复用, 使用 TIM4 时不得启用摄像头.
 4. HAL 时基: 必须从 SysTick 改为 TIM6. FreeRTOS 独占 SysTick, 若 HAL 继续使用 SysTick, 调度器启动后 `HAL_Delay()` 与 HAL 超时不再递增.
 5. TIM6 中断优先级: 取 15, 即最低可屏蔽优先级. 理由: HAL 时基只需单调递增, 允许被临界区短暂屏蔽; 若取 0, 该中断不可被 FreeRTOS 临界区屏蔽, 会抢占控制相关中断并增加抖动. HAL 超时误差上限为一次临界区长度, 远小于毫秒级超时.
-6. USART6: 921600 bps, 使能 DMA 循环接收与 IDLE 中断. 921600 bps 下逐字节中断约 $9.2\times10^4$ 次/s, 占用 CPU 并易触发溢出, 故不采用逐字节中断.
+6. USART6: 921600 bps, 使能 DMA 循环接收与 IDLE 中断. 921600 bps 下逐字节中断约 $9.2\times10^4$ 次/s, 占用 CPU 并易触发溢出, 故不采用逐字节中断. TX/RX 为 PC6/PC7, 引至 J3-9/10; 与 DCMI D0/D1 复用, 使用 USART6 时不得启用摄像头.
 7. USART6 DMA 映射: 接收 DMA2 Stream1 Channel5, 发送 DMA2 Stream6 Channel5. 该映射来自 RM0090 DMA 请求映射表 [2].
 8. NVIC: 优先级分组 4 bit 抢占. USART6 与 DMA 中断优先级 5, 等于 `configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY`, 允许调用 FreeRTOS `FromISR` API [6]. EXTI 优先级 6, 不调用 FreeRTOS API.
-9. I2C1: 400 kHz 快速模式, PB6/PB7. 总线上必须有外部上拉, 典型 4.7 kΩ.
-10. RTC: LSE 32.768 kHz, 异步预分频 127, 同步预分频 255, 得到 1 Hz 日历.
+9. I2C1: 400 kHz 快速模式. 原理图板载 I2C1 为 PB8/PB9, 连接 24C02 并有 4.7 kΩ 上拉; 当前 `.ioc` 使用 PB6/PB7, 用于接 J3 外部 MPU6050, 与 CAN2_TX 和 DCMI_VSYNC 复用. 两种接法的电气约束见 [硬件与引脚定义](hardware.md) 第 6 节, 采用前必须确认.
+10. RTC: LSE 32.768 kHz (PC14/PC15), 异步预分频 127, 同步预分频 255, 得到 1 Hz 日历.
 11. IWDG: 预分频 32, 重装 999, 超时 1.0 s. IWDG 不进入 NVIC.
 12. FreeRTOS: CMSIS_V1, `TICK_RATE_HZ=1000`, `heap_4`, `configMAX_PRIORITIES=7`, 堆 15360 B.
 

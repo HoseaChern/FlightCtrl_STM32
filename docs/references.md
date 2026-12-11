@@ -14,6 +14,7 @@
 10. PlatformIO. ST STM32 platform documentation. <https://docs.platformio.org/en/latest/platforms/ststm32.html>. 用于 `framework = stm32cube`, `src_dir`, `build_src_filter` 与 `extra_scripts` 语义.
 11. STMicroelectronics. STM32CubeF4 firmware package, version 1.28.3. <https://github.com/STMicroelectronics/STM32CubeF4>. 用于 HAL 驱动行为与版本核对.
 12. David Anson. markdownlint rules. <https://github.com/DavidAnson/markdownlint/blob/main/doc/Rules.md>. 用于文档检查判据.
+13. 浩普电子. STM32F407VET6 开发板原理图, 图页 `407VET6-8720.Sch`, 2022-05-07. 随板附带 PDF, SHA-256 `fb7ed0fd455fd1049b963153702bc6dc516475c9668d7a33051568124bf5099f`. 用于电源, 引脚, 接插件与板载外设定义.
 
 ## 访问校验说明
 

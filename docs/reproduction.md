@@ -1,6 +1,6 @@
 # 复现文档
 
-本文件是命令与操作步骤的唯一来源. 设计参数见 [设计文档](design.md), 实测结果见 [实验文档](experiments.md).
+本文件是命令与操作步骤的唯一来源. 设计参数见 [设计文档](design.md), 引脚与电平见 [硬件与引脚定义](hardware.md), 实测结果见 [实验文档](experiments.md).
 
 ## 1. 环境
 
@@ -11,6 +11,8 @@
 | STM32 框架包 | framework-stm32cubef4 1.28.3 | 由 PlatformIO 管理 |
 | 工具链 | toolchain-gccarmnoneeabi 1.70201.0 (GCC 7.2.1) | 由 PlatformIO 管理 |
 | 烧录器 | J-Link | `upload_protocol = jlink` |
+| 调试串口 | USB-RS232 转换器 | 接 J6 DB9, USART1 为 RS232 电平 |
+| 仿真串口 | USB-TTL 3.3 V 转换器 | 接 J3-9/10, USART6 为 3.3 V TTL |
 | 串口工具 | PlatformIO monitor 或 picocom | `pio device monitor` |
 | 文档检查 | markdownlint-cli2 0.24.2 | 全局 npm 包 |
 | 仿真器 | Gazebo Harmonic | 上位机侧, 当前仓库未包含 |
@@ -21,14 +23,14 @@
 
 ```bash
 export PROJ="$HOME/Documents/PlatformIO_project/EmbeddedSystem_Course_2026/FlightCtrl_STM32"
-export DEV_HIL="/dev/ttyUSB0"      # USART6, 921600 bps
-export DEV_LOG="/dev/ttyUSB1"      # USART1, 115200 bps
+export DEV_HIL="/dev/ttyUSB0"      # USART6, 3.3 V TTL, 921600 bps
+export DEV_LOG="/dev/ttyUSB1"      # USART1, RS232, 115200 bps
 export BAUD_HIL=921600
 export BAUD_LOG=115200
 cd "$PROJ"
 ```
 
-若使用 J-Link 虚拟串口, 用 `pio device list` 确认实际设备名后替换.
+`DEV_HIL` 使用 USB-TTL 转换器接 J3-9/10. `DEV_LOG` 使用 USB-RS232 转换器接 J6 DB9 的 2/3/5 脚. 两者不可混用, RS232 电平直接接 J3 会损坏 MCU. 若使用 J-Link 虚拟串口, 用 `pio device list` 确认实际设备名后替换.
 
 ## 3. 版本控制基线
 
@@ -77,7 +79,7 @@ pio run -t upload
 
 预期输出 `SUCCESS`. 烧录后按复位键, LED1 应进入 1 Hz 闪烁 (M0 完成后).
 
-## 6. 串口权限
+## 6. 串口权限与接线
 
 首次使用需把当前用户加入 `dialout` 组:
 
@@ -90,6 +92,17 @@ sudo usermod -aG dialout "$USER"
 ```bash
 pio device list
 ```
+
+接线:
+
+| 链路 | 开发板 | 转换器 | 电平 |
+| --- | --- | --- | --- |
+| USART1 | J6 DB9-2 | RX | RS232 |
+| USART1 | J6 DB9-3 | TX | RS232 |
+| USART1 | J6 DB9-5 | GND | - |
+| USART6 | J3-9 PC6 TX | RX | 3.3 V TTL |
+| USART6 | J3-10 PC7 RX | TX | 3.3 V TTL |
+| USART6 | J3-2 GND | GND | - |
 
 ## 7. 台架测试
 
@@ -115,7 +128,9 @@ python3 tools/protocol_check.py --port "$DEV_HIL" --baud "$BAUD_HIL" --frames 20
 
 ### 7.3 MPU6050 识别
 
-操作: 实物模式上电, 通过 USART1 查看启动日志.
+操作: 按 [硬件与引脚定义](hardware.md) 第 7 节接线. 当前 `.ioc` 为方案 B (PB6/PB7, J3-14/J3-5), 若改用方案 A (PB8/PB9), 先按第 9 节修改 CubeMX 并重新生成.
+
+实物模式上电, 通过 USART1 查看启动日志.
 
 ```bash
 pio device monitor --port "$DEV_LOG" --baud "$BAUD_LOG"
@@ -167,9 +182,10 @@ pio device monitor --port "$DEV_LOG" --baud "$BAUD_LOG"
 5. 确认 SYS 的 Timebase Source 为 TIM6, TIM6 中断优先级为 15.
 6. 确认 IWDG 预分频 32, 重装值 999.
 7. 确认 RTC 使用 LSE, 异步预分频 127, 同步预分频 255.
-8. 在 FreeRTOS 中建立四个任务, 栈与优先级按 [软件架构 1 节](architecture.md#1-任务划分).
-9. 在 Project Manager 勾选 `Keep User Code when re-generating` 与按外设生成 `.c/.h` 对.
-10. 生成代码后执行 `pio run`.
+8. 确认 I2C1 引脚与 [硬件与引脚定义](hardware.md) 第 6 节选定的方案一致: 方案 A 为 PB8/PB9, 方案 B 为 PB6/PB7.
+9. 在 FreeRTOS 中建立四个任务, 栈与优先级按 [软件架构 1 节](architecture.md#1-任务划分).
+10. 在 Project Manager 勾选 `Keep User Code when re-generating` 与按外设生成 `.c/.h` 对.
+11. 生成代码后执行 `pio run`.
 
 注意:
 
@@ -202,3 +218,4 @@ markdownlint-cli2 "**/*.md"
 3. `markdownlint-cli2 "**/*.md"` 输出 `0 issues`.
 4. 当次实测值已写入 [实验文档](experiments.md), 原始日志已归档到 `experiments/logs/`.
 5. 设计参数与 `.ioc`, `platformio.ini` 一致.
+6. 引脚定义与 [硬件与引脚定义](hardware.md) 一致, 包括 I2C 方案, LED 极性, 串口电平.
