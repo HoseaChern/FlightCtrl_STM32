@@ -19,7 +19,7 @@
 
 步骤:
 
-1. 按 [硬件与引脚定义](hardware.md) 第 9 节完成上电前检查, 确认 3.3 V, 上拉与按键电平.
+1. 按 [硬件与引脚定义](hardware.md#2-接线约束) 核对 I2C1, USART1, USART6, TIM4 与 LED/按键的接线和电平.
 2. 按 [复现文档 9 节](reproduction.md#9-cubemx-修改与再生成) 在 CubeMX 中建立四个任务, 生成代码.
 3. 在 `Core/Src/app/` 建立应用层目录与空实现, 在 `Core/Src/freertos.c` 的 USER CODE 区注册任务入口.
 4. 实现 `Task_Status` 的 LED1 翻转与 `Task_Control` 的 5 ms 周期空转.
@@ -63,7 +63,7 @@
 
 目标: 完成 MPU6050 初始化, 原始数据读取, 量程换算与互补滤波, 仿真与实物走同一路径.
 
-前置: 已确认 I2C1 采用 [硬件与引脚定义](hardware.md) 第 6 节的方案 A (PB8/PB9). 接线前从 U2 的 5/6 脚引出 SDA/SCL, 并与板载 24C02 共用 3.3 V 与 GND.
+前置: 已确认 I2C1 采用 [硬件与引脚定义](hardware.md#3-mpu6050-接线) 的方案 A (PB8/PB9). 接线前从 U2 的 5/6 脚引出 SDA/SCL, 并与板载 24C02 共用 3.3 V 与 GND.
 
 步骤:
 

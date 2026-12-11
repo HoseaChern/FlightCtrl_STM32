@@ -129,7 +129,7 @@ python3 tools/protocol_check.py --port "$DEV_HIL" --baud "$BAUD_HIL" --frames 20
 
 ### 7.3 MPU6050 识别
 
-操作: 按 [硬件与引脚定义](hardware.md) 第 7 节方案 A 接线: SCL 接 PB8 (U2-6), SDA 接 PB9 (U2-5), 与板载 24C02 共用 I2C1. 当前 `.ioc` 已配置 PB8/PB9.
+操作: 按 [硬件与引脚定义](hardware.md#3-mpu6050-接线) 接线: SCL 接 PB8 (U2-6), SDA 接 PB9 (U2-5), 与板载 24C02 共用 I2C1. 当前 `.ioc` 已配置 PB8/PB9.
 
 实物模式上电, 通过 USART1 查看启动日志.
 
@@ -183,7 +183,7 @@ pio device monitor --port "$DEV_LOG" --baud "$BAUD_LOG"
 5. 确认 SYS 的 Timebase Source 为 TIM6, TIM6 中断优先级为 15.
 6. 确认 IWDG 预分频 32, 重装值 999.
 7. 确认 RTC 使用 LSE, 异步预分频 127, 同步预分频 255.
-8. 确认 I2C1 引脚为 PB8/PB9, 与 [硬件与引脚定义](hardware.md) 第 6 节的方案 A 一致.
+8. 确认 I2C1 引脚为 PB8/PB9, 与 [硬件与引脚定义](hardware.md#2-接线约束) 的方案 A 一致.
 9. 在 FreeRTOS 中建立四个任务, 栈与优先级按 [软件架构 1 节](architecture.md#1-任务划分).
 10. 在 Project Manager 勾选 `Keep User Code when re-generating` 与按外设生成 `.c/.h` 对.
 11. 点击 `GENERATE CODE`, 等待生成完成.

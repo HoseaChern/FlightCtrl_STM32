@@ -55,13 +55,4 @@
 | 改动 | 采用方案 A: `.ioc` 将 I2C1 从 PB6/PB7 改为 PB8/PB9, `Core/Src/i2c.c` 同步修改 |
 | 原因 | 原理图板载 I2C1 为 PB8/PB9, 带 4.7 kΩ 上拉, 不占用 CAN2 与 DCMI; PB6/PB7 无板载上拉 |
 | 影响面 | MPU6050 必须从 U2 的 5/6 脚引出 SDA/SCL; 不可再使用 J3-14/J3-5 接传感器; 构建通过, Flash 变为 13100 B |
-| 验证 | `pio run` 输出 `SUCCESS`; 当时误判 CubeMX 未安装, 见下条更正 |
-
-## 2026-12-11 CubeMX 重新生成与约定
-
-| 项 | 内容 |
-| --- | --- |
-| 原计划 | 认为主机未安装 CubeMX, `.ioc` 与生成代码手工同步 |
-| 改动 | 确认 CubeMX 为系统级安装, 路径 `/opt/STM32CubeMX/STM32CubeMX`, `.zshrc` 中定义别名 `stm32cubemx`; 用户在 GUI 中重新生成代码 |
-| 原因 | 重新生成后仅 `Makefile` 时间戳变化, `.ioc` 与 `Core/Src/i2c.c` 已为 PB8/PB9, 与手工修改一致 |
-| 影响面 | 后续所有 STM32 改动以 CubeMX 生成为准; 生成区不手工修改; 应用代码只放 `USER CODE` 或 `Core/Src/app/` |
+| 验证 | `pio run` 输出 `SUCCESS`; CubeMX 为系统级安装 (`/opt/STM32CubeMX/STM32CubeMX`, `.zshrc` 别名 `stm32cubemx`), 已在 GUI 中重新生成, `.ioc` 与 `Core/Src/i2c.c` 均为 PB8/PB9 |

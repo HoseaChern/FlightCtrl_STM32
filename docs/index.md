@@ -18,7 +18,7 @@
 | --- | --- | --- |
 | `README.md` | 顶层定位, 状态, 仓库地图 | 推导, 逐条命令, 故障排除 |
 | `docs/index.md` | 阅读路径与文档约定 | 技术结论 |
-| `docs/hardware.md` | 板卡电源, 引脚, 接插件, 电气约束 | 控制律推导, 实测结果 |
+| `docs/hardware.md` | 项目引脚, 接线约束, MPU6050 接线 | 控制律推导, 实测结果 |
 | `docs/design.md` | 假设, 公式, 混控, 估计, 控制, 风险 | 实测数值, 可复制命令 |
 | `docs/protocol.md` | 帧格式, 报文, 状态机, 仿真契约 | 控制律推导 |
 | `docs/architecture.md` | 任务, 预算, 故障, 配置, 构建边界 | 控制律推导 |
@@ -53,5 +53,5 @@
 1. 计划偏离写入 `experiments/logs/decisions.md`, 字段为日期, 原计划, 改动, 原因, 影响面.
 2. 里程碑评审后统一修订文档, 同步目录与交叉链接.
 3. 未记录的偏离不视为计划的一部分.
-4. 所有 STM32 配置改动先在 `.ioc` 中完成并用 CubeMX 生成代码; 手写逻辑只放在 `USER CODE` 区或 `Core/Src/app/`; 生成区不手工修改.
+4. 所有 STM32 配置改动先在 `.ioc` 中完成并用 CubeMX 生成; 手写逻辑只放 `USER CODE` 区或 `Core/Src/app/`; 生成区不手工修改.
 5. 交付前用 CubeMX 重新生成一次, 再执行 `pio run` 与 `markdownlint-cli2`.
