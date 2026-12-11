@@ -1,0 +1,30 @@
+# PlatformIO 构建产物
+.pio/
+.pioenvs/
+.piolibdeps/
+
+# CubeMX 生成的备用/中间文件
+*.bak
+*.dep
+Debug/
+Release/
+
+# 编译与链接产物
+*.o
+*.d
+*.elf
+*.bin
+*.hex
+*.map
+
+# Clangd 编译数据库（每次 pio run -t compiledb 会重新生成）
+compile_commands.json
+
+# 编辑器与系统文件
+.vscode/
+.DS_Store
+*~
+
+# 其他
+*.log
+.cache
