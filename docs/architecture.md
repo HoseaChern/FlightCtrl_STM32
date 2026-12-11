@@ -8,10 +8,10 @@
 | --- | --- | --- | --- |
 | `Task_Control` | 6 | 5 ms | 读传感器, 姿态估计, 串级 PID, 混控, 写 PWM, 发遥测, 喂狗 |
 | `Task_Comm` | 5 | 1 ms | 排空 DMA 环形缓冲, 运行协议状态机, 更新传感器与设定快照 |
-| `Task_Status` | 3 | 100 ms | LED, 通信状态, 丢包计数 |
+| `Task_Status` | 3 | 100 ms | LED, 通信状态, 丢包计数; 复用生成的 `defaultTask` |
 | `Task_Log` | 2 | 1 s | USART1 文本日志 |
 
-优先级数值对应 CMSIS-RTOS v1 的 `osPriority` 语义, 数值越大优先级越高. `configMAX_PRIORITIES = 7`, 故应用任务最高取 6 \[6\]\[7\].
+优先级数值对应 CMSIS-RTOS v1 的 `osPriority` 语义, 数值越大优先级越高. `configMAX_PRIORITIES = 7`, 故应用任务最高取 6 \[6\]\[7\]. CubeMX 生成的 `defaultTask` 无法删除, 复用为 `Task_Status`; `Task_Control`, `Task_Comm`, `Task_Log` 在 `USER CODE` 中创建.
 
 ## 2. 数据流
 

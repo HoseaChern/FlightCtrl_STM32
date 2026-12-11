@@ -28,7 +28,7 @@
 | --- | --- | --- |
 | CubeMX 外设骨架 | 已完成 | `FlightCtrl_STM32.ioc`, `Core/` |
 | PlatformIO 构建 | 已完成 | `pio run` 输出 `SUCCESS` |
-| 应用层任务 | 未开始 | `Core/Src/freertos.c` 仅 `defaultTask` |
+| 应用层任务 | 代码完成, 待验收 | `Core/Src/app/app_tasks.c`, 四任务已创建 |
 | 通信协议 | 未开始 | 无协议实现文件 |
 | 姿态与控制 | 未开始 | 无控制实现文件 |
 | Gazebo 上位机 | 未开始 | 仓库内无上位机代码 |

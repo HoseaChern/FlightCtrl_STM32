@@ -6,7 +6,7 @@
 
 | 里程碑 | 状态 | 说明 |
 | --- | --- | --- |
-| M0 | 部分完成 | 构建通过, 四任务与 LED 未实现 |
+| M0 | 代码完成, 待硬件验收 | 四任务已实现, LED 与栈高水位待上板验证 |
 | M1 | 未开始 | 协议与 DMA 未实现 |
 | M2 | 未开始 | 传感器与姿态估计未实现 |
 | M3 | 未开始 | 控制与混控未实现 |
@@ -20,8 +20,8 @@
 步骤:
 
 1. 按 [硬件与引脚定义](hardware.md#2-接线约束) 核对 I2C1, USART1, USART6, TIM4 与 LED/按键的接线和电平.
-2. 按 [复现文档 9 节](reproduction.md#9-cubemx-修改与再生成) 在 CubeMX 中建立四个任务, 生成代码.
-3. 在 `Core/Src/app/` 建立应用层目录与空实现, 在 `Core/Src/freertos.c` 的 USER CODE 区注册任务入口.
+2. 保留 CubeMX 生成的 `defaultTask` 作为 `Task_Status`, 在 `freertos.c` 的 USER CODE 区创建 `Task_Control`, `Task_Comm`, `Task_Log`.
+3. 在 `Core/Src/app/` 建立应用层目录, 由生成的任务入口调用应用层函数.
 4. 实现 `Task_Status` 的 LED1 翻转与 `Task_Control` 的 5 ms 周期空转.
 5. 在每个任务中记录栈高水位, 通过 USART1 每秒打印一次.
 
@@ -34,7 +34,7 @@
 3. USART1 日志显示四个任务栈高水位均大于 30%.
 4. 连续运行 1 小时无 HardFault.
 
-注意: `defaultTask` 必须在同一提交中移除, 避免第五个任务占用堆.
+注意: CubeMX 生成的 `defaultTask` 无法删除, 复用为 `Task_Status`, 不创建第五个任务. 其余三个任务在 `USER CODE` 中创建, 保证 CubeMX 重新生成后仍保留.
 
 ## M1 通信与协议(预计 1 天)
 

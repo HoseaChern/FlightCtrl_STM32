@@ -38,6 +38,16 @@
 | 原因 | 构建输出显示 `FrameworkHALDriver` 与 `FrameworkCMSISDevice`, `Makefile` 未被调用 |
 | 影响面 | 构建流程, 依赖升级, 排障 |
 
+## 2026-12-11 M0 四任务与调度
+
+| 项 | 内容 |
+| --- | --- |
+| 原计划 | 在 CubeMX 中配置四个任务并移除 `defaultTask` |
+| 改动 | 保留生成的 `defaultTask` 作为 `Task_Status` (优先级 3, 128 词栈); 在 `USER CODE` 中创建 `Task_Control` (6, 256 词), `Task_Comm` (5, 192 词), `Task_Log` (2, 192 词); `Task_Control` 每 5 ms 喂 IWDG; `Task_Log` 每秒输出栈高水位 |
+| 原因 | 任务创建放在 USER CODE 可在 CubeMX 重新生成后保留; CubeMX 的 `defaultTask` 无法删除, 复用为 `Task_Status` 避免第五个任务占用堆和调度优先级; 当前阶段需要看门狗喂狗防止 1 s 复位 |
+| 验证 | `pio run` 输出 `SUCCESS`; RAM 17020 B (13.0%), Flash 16640 B (3.2%); 上板 LED 与栈高水位待验收 |
+| 影响面 | `Core/Src/app/app_tasks.c`, `Core/Inc/app/app_tasks.h`, `Core/Src/freertos.c` USER CODE, `Core/Inc/FreeRTOSConfig.h` USER CODE |
+
 ## 2026-12-11 原理图核对
 
 | 项 | 内容 |
