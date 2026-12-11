@@ -30,7 +30,7 @@
 | PlatformIO 构建 | 已完成 | `pio run` 输出 `SUCCESS` |
 | 应用层任务 | 已完成 | M0 四任务与 LED 心跳, 板上审核通过 |
 | 通信协议 | M1 代码完成, 待审核 | `Core/Src/app/protocol/`, `tools/protocol_check.py` |
-| 姿态与控制 | 未开始 | 无控制实现文件 |
+| 姿态与控制 | M2 代码完成, 偏航未达标 | MPU6050 + 互补滤波; 偏航约 -7.5°/s |
 | Gazebo 上位机 | 未开始 | 仓库内无上位机代码 |
 
 阶段与验收见 [复现文档](docs/reproduction.md).
