@@ -89,11 +89,8 @@ M2 当前凭据包括构建, 60 s 串口与 600 s 静置. 静置采集含 597 �
 | 2026-12-12 | `2556645` | M3 RTC 持久化 | 复位后 00:11:34 | 软件复位 | `logs/m3/uart_2026-12-12.log` |
 | 2026-12-12 | `2556645` | M3 陀螺零偏 | bz=124 | 启动横幅 | `logs/m3/uart_2026-12-12.log` |
 | 2026-12-12 | `2556645` | M3 键事件 | SW1/SW3/SW2 各 2 次 press/release | 60 s 采集 | `logs/m3/keys_2026-12-12.log` |
-| 2026-12-12 | `2556645` | M3 异常标志 | 单次 SW1 后 0x10, 再次后 0x00 | 终端输出与复跑 | `logs/m3/protocol_keys_2026-12-12.log` |
-| 2026-12-12 | `2556645` | M3 自检连接 | status_flags=0x00 | 协议检查 | `logs/m3/selftest_connected_2026-12-12.log` |
 | 2026-12-12 | `2556645` | M3 自检断开 | status_flags=0x58, bit3/bit6 置位 | 断开 MPU6050 | `logs/m3/selftest_disconnected_2026-12-12.log` |
 | 2026-12-12 | `2556645` | M3 自检恢复 | status_flags=0x00 | 恢复 MPU6050 并上电 | `logs/m3/selftest_restored_2026-12-12.log` |
-| 2026-12-12 | `2556645` | M3 恢复运行 | ierr=0, IMU 数据非零 | 8 s 采集 | `logs/m3/restored_uart_2026-12-12.log` |
 | 待测 | - | 控制任务耗时与抖动 | - | - | - |
 | 待测 | - | 阶跃响应 | - | - | - |
 | 待测 | - | 悬停油门 | - | - | - |
@@ -125,9 +122,6 @@ M2 当前凭据包括构建, 60 s 串口与 600 s 静置. 静置采集含 597 �
 | `logs/m3/uart_2026-12-12.log` | M3 启动横幅与 5 s 汇总 | 2026-12-12 |
 | `logs/m3/protocol_2026-12-12.log` | M3 `0x02`/`0x04` 帧检查 | 2026-12-12 |
 | `logs/m3/keys_2026-12-12.log` | M3 按键事件 | 2026-12-12 |
-| `logs/m3/protocol_keys_2026-12-12.log` | M3 异常标志复跑 | 2026-12-12 |
-| `logs/m3/selftest_connected_2026-12-12.log` | M3 自检连接基线 | 2026-12-12 |
 | `logs/m3/selftest_disconnected_2026-12-12.log` | M3 自检断开 | 2026-12-12 |
 | `logs/m3/selftest_restored_2026-12-12.log` | M3 自检恢复协议检查 | 2026-12-12 |
-| `logs/m3/restored_uart_2026-12-12.log` | M3 恢复运行 8 s 汇总 | 2026-12-12 |
 | `logs/decisions.md` | 决策日志 | 持续追加 |

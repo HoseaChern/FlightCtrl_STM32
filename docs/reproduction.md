@@ -251,7 +251,7 @@ python3 tools/protocol_check.py --port "$DEV_HIL" --baud "$BAUD_HIL" --frames 20
 
 #### 4.1.5 结果归档
 
-1. 通过时把 `m3_keys.log` 与三份 `m3_selftest_*_protocol.log` 复制到 `experiments/logs/m3/`, 命名带日期.
+1. 通过时只归档 `m3_keys.log` 与 `m3_selftest_disconnected/restored` 两份协议日志, 命名带日期; 连接基线 0x00 与恢复 0x00 重复, 只保留恢复.
 2. 在 `docs/experiments.md` 追加按键, 自检与零偏记录, 在归档索引登记.
 3. 失败时保留 `run/` 日志用于归因, 不复制到 `logs/`.
 
