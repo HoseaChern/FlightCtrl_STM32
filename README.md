@@ -28,10 +28,13 @@
 | --- | --- | --- |
 | CubeMX 外设骨架 | 已完成 | `FlightCtrl_STM32.ioc`, `Core/` |
 | PlatformIO 构建 | 已完成 | `pio run` 输出 `SUCCESS` |
-| 应用层任务 | 已完成 | M0 四任务与 LED 心跳, 板上审核通过 |
-| 通信协议 | M1 代码完成, 待审核 | `Core/Src/app/protocol/`, `tools/protocol_check.py` |
-| 姿态与控制 | M2 代码完成, 偏航未达标 | MPU6050 + 互补滤波; 偏航约 -7.5°/s |
-| Gazebo 上位机 | 未开始 | 仓库内无上位机代码 |
+| 应用层任务 (M0) | 已完成 | 四任务与 LED 心跳, 见 `experiments/logs/m0/uart.log` |
+| 通信协议 (M1) | 已完成 | 2000 帧 0 校验错误, 见 [实验文档](docs/experiments.md) |
+| 姿态估计 (M2) | 代码完成, 偏航未达标 | MPU6050 + 互补滤波; 偏航约 -7.5°/s |
+| 基础运行功能 (M2.5) | 未开始 | 计数器, RTC 时间戳, 按键事件, LED 异常, 自检与标定持久化, 5 s 汇总, `0x04` |
+| 控制与混控 (M3) | 未开始 | 无 `pid.c`, `mixer.c`, `motor.c` |
+| 故障处理 (M4) | 未开始 | IWDG, RTC, EXTI 已配置, 应用逻辑未实现 |
+| 硬件在环 (M5) | 未开始 | 仓库内无上位机代码 |
 
 阶段与验收见 [复现文档](docs/reproduction.md).
 

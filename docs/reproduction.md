@@ -120,9 +120,47 @@ python3 tools/serial_capture.py --port "$DEV_LOG" --baud "$BAUD_LOG" --seconds 6
 4. `experiments/run/m2_static.log` 中偏航漂移小于 $5^\circ/\text{min}$.
 5. I2C 单次读取小于 $0.6\ \text{ms}$.
 
+## 3.5 M2.5 基础运行功能
+
+目的: 计数器, RTC 时间戳, 按键事件, LED 异常显示, 启动横幅, 5 s 汇总与慢循环状态帧.
+
+配置:
+
+1. `Task_Status` 周期改为 50 ms, 慢循环每 2 次执行 1 次.
+2. SW1 (PE10) 改为 EXTI10, 与 SW2 共用 `EXTI15_10_IRQn`; SW3 保持普通输入.
+3. RTC 时间由备份寄存器标记, 首次上电设置, 后续复位保留.
+4. USART6 发送改为 4 帧队列, `0x02` 与 `0x04` 共用 DMA 出口.
+5. `tools/protocol_check.py` 增加 `0x04` 解析与计数核对.
+6. TIM4 四路 PWM 启动, 怠速对应 1000 µs.
+
+执行:
+
+```bash
+mkdir -p experiments/run
+pio run 2>&1 | tee experiments/run/m2_5_build.log
+pio run -t upload
+python3 tools/serial_capture.py --port "$DEV_LOG" --baud "$BAUD_LOG" --seconds 60 --out experiments/run/m2_5_uart.log
+python3 tools/protocol_check.py --port "$DEV_HIL" --baud "$BAUD_HIL" --frames 1000 2>&1 | tee experiments/run/m2_5_protocol.log
+```
+
+产物: `experiments/run/m2_5_*`; 代码位于 `Core/Src/app/app_tasks.c`, `Core/Src/app/protocol/` 与新增的计数器模块.
+
+采集期间依次按下并松开 SW1 与 SW3 各一次. SW2 的停狗功能在 M4 验收, 不在本阶段触发.
+
+验收:
+
+1. `experiments/run/m2_5_build.log` 最后一行包含 `SUCCESS`.
+2. `experiments/run/m2_5_uart.log` 首行包含复位原因, RTC 时间, 固件版本, 协议版本, 自检结果与标定状态, 并含进入主循环提示.
+3. 每 5 s 一行汇总, 包含秒循环计数, 快循环计数, 慢循环计数, 发送计数, 接收计数, MPU6050 原始六轴与故障计数; 五个运行计数均在 0-9999.
+4. SW1 与 SW3 的按下与抬起各出现一行事件日志.
+5. 按下 SW1 后 LED1 半周期为 $250\ \text{ms} \pm 25\ \text{ms}$; 再次按下恢复 $500\ \text{ms} \pm 50\ \text{ms}$.
+6. `experiments/run/m2_5_protocol.log` 中 `0x04` 平均帧间隔为 $100\ \text{ms} \pm 10\ \text{ms}$, 计数值与 USART1 汇总一致.
+7. 拔掉 MPU6050 后复位, 启动横幅记录自检失败, 四路 PWM 保持 1000, LED1 为 2 Hz.
+8. 首次上电完成标定并写入非易失区; 复位后启动横幅显示标定有效, 零偏与首次记录一致 (容差 5%).
+
 ## 4. M3 控制与混控
 
-目的: 串级 PID, X 型混控, 200 Hz PWM 输出.
+目的: 串级 PID, X 型混控, 200 Hz PWM 输出, 垂直起飞/悬停/降落状态机.
 
 执行:
 
@@ -145,10 +183,13 @@ cd "$PROJ"
 2. PWM 频率为 $200\ \text{Hz} \pm 1\%$, 脉宽误差小于 $2\ \mu s$.
 3. $10^\circ$ 阶跃上升时间小于 $0.2\ \text{s}$, 超调小于 20%.
 4. 悬停油门为 $1606\ \mu s \pm 5\%$.
+5. `cmd=1` 后 2 s 内由 DISARMED 进入 HOVER; `cmd=3` 后 2 s 内进入 DISARMED; `cmd=4` 立即进入 FAILSAFE; `cmd=5` 且故障清除后回到 DISARMED.
+6. USART1 出现对应的状态迁移日志, `0x04` 的 `state` 与日志一致.
+7. `0x02` 的 PWM 值与 TIM4 CCR 换算的脉宽一致, 误差小于 $2\ \mu s$.
 
 ## 5. M4 故障处理
 
-目的: IWDG 复位, RTC 备份寄存器重启计数, 通信失效保护.
+目的: IWDG 复位, RTC 备份寄存器重启计数, 通信失效保护, USART1 启动横幅.
 
 执行:
 
@@ -171,8 +212,10 @@ python3 tools/serial_capture.py --port "$DEV_LOG" --baud "$BAUD_LOG" --seconds 6
 
 1. `experiments/run/m4_build.log` 最后一行包含 `SUCCESS`.
 2. 按下 SW2 后 $1.0\ \text{s} \pm 0.1\ \text{s}$ 内复位.
-3. `experiments/run/m4_uart_after.log` 中重启计数比 `experiments/run/m4_uart.log` 加一.
-4. 拔掉 USART6 后 100 ms 内 LED1 切换为 2 Hz, 油门回到 1000.
+3. `experiments/run/m4_uart_after.log` 中重启计数比 `experiments/run/m4_uart.log` 加一, 且启动横幅含复位原因.
+4. 停止发送 `0x03` 100 ms 后 LED1 切换为 2 Hz, 油门回到 1000, `0x04` 的 flags bit1 置位; 恢复发送后清除.
+5. 拔掉 USART6 后 100 ms 内 LED1 切换为 2 Hz, 油门回到 1000; USART1 记录设定超时事件.
+6. 用调试器暂停 `Task_Comm` 超过 20 ms, `0x04` 的 flags bit5 置位, 油门回到 1000.
 
 ## 6. M5 硬件在环与冻结
 
