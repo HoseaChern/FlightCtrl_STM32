@@ -74,6 +74,25 @@ Task_Log 1 s
 
 ## 5. 故障处理
 
+故障矩阵:
+
+| 故障 | 检测 | 保护动作 | flags |
+| --- | --- | --- | --- |
+| IMU I2C 断连或连续读失败 | 失败持续超过 20 ms | FAILSAFE, 四路 1000 | bit3 |
+| 仿真传感器帧超时 | 100 ms 内无有效 `0x01` | 回退 I2C; I2C 也失败则 FAILSAFE | bit0, bit3 |
+| 设定帧超时 | 100 ms 内无有效 `0x03` | FAILSAFE, 四路 1000 | bit1 |
+| `Task_Comm` 失活 | 超过 20 ms 未更新心跳 | FAILSAFE | bit5 |
+| `Task_Status` 失活 | 超过 200 ms 未更新心跳 | FAILSAFE | bit5 |
+| 控制任务超时 | 单周期执行超过 4 ms | 下一周期 FAILSAFE, 累计超时次数; 持续超时停止喂狗并由 IWDG 复位 | bit5 |
+| UART 校验错误, 环形缓冲溢出, 发送队列丢弃 | 统计量增加后 1 s 内保持 | FAILSAFE | bit7 |
+| 混控饱和 | 任一电机推力越界 | 钳位, 置饱和标志, 不直接进入 FAILSAFE | bit2 |
+| 标定无效 | `cal=0` | 禁止解锁, 保持 DISARMED | bit6 |
+| 时钟, RTC, IWDG, PWM 自检失败 | 启动横幅字段为 0 | 禁止解锁, LED 2 Hz | 启动横幅 |
+| 独立看门狗复位 | IWDG 超时 | 硬件复位, `rst=IWDG` | 启动横幅 |
+| 欠压复位 | RCC 复位标志 | 记录 `rst=BOR`, 重启计数加一 | 启动横幅 |
+
+SW2 按下后 `Task_Control` 停止喂狗, 1 s 后 IWDG 复位, 用于验证复位链路. 所有进入 FAILSAFE 的故障, 只有在故障清除且收到 `cmd=5` 后回到 DISARMED.
+
 ### 5.1 独立看门狗
 
 IWDG 由 LSI 驱动, 预分频 32, 重装值 999:
@@ -124,10 +143,10 @@ LED1 正常以 1 Hz 方波翻转, 半周期 500 ms. 以下任一条件成立时�
 
 ### 5.6 产品级约束
 
-1. 上电自检: 时钟, I2C 与 MPU6050 `WHO_AM_I`, RTC 与 IWDG 依次检查. 任一失败时保持四路 PWM 为 1000, LED 2 Hz, 启动横幅记录失败项.
+1. 上电自检: 时钟, I2C 与 MPU6050 `WHO_AM_I`, RTC, IWDG 与 TIM4 PWM. 启动横幅输出 `clk`, `rtc`, `iwdg`, `imu`, `cal`, `pwm` 与 `boot` 计数, 前六项 1 表示正常; 任一失败时禁止解锁, 保持四路 PWM 为 1000, LED 2 Hz.
 2. 安全输出: 上电默认 DISARMED, 四路 PWM 为 1000; 非怠速输出仅在 TAKEOFF, HOVER, LAND 且设定帧有效时允许; DISARMED 只接受 `cmd=1`, FAILSAFE 只接受 `cmd=5` 回到 DISARMED.
 3. 任务存活: `Task_Comm` 与 `Task_Status` 各自递增心跳计数, `Task_Control` 检查; `Task_Comm` 超过 20 ms 或 `Task_Status` 超过 200 ms 未更新时进入 FAILSAFE, LED 2 Hz, 置任务失活标志. `Task_Log` 不参与安全判定, `Task_Control` 自身由 IWDG 监控.
-4. 故障计数: I2C 错误, 校验错误, 丢包, 发送队列丢弃与任务失活分别计数; 5 s 汇总输出, 重启清零.
+4. 故障计数: I2C 错误, 校验错误, 丢包, 发送队列丢弃与控制任务超时分别计数; 任务失活以 flags bit5 表示; 5 s 汇总输出, 重启清零.
 5. 标定: 陀螺零偏带版本与校验值保存在非易失区; 校验失败时重新标定; 启动横幅输出标定状态.
 6. 发送队列满时丢弃新帧并计数; USART1 事件日志限速, 5 s 汇总固定输出; 中断与定时任务不调用阻塞接口.
 7. 启动横幅与 5 s 汇总包含固件版本与协议版本, 便于现场核对.
@@ -162,9 +181,10 @@ LED1 正常以 1 Hz 方波翻转, 半周期 500 ms. 以下任一条件成立时�
 
 ## 8. 现状与目标差异
 
-1. SW2 的 EXTI 回调与看门狗暂停尚未实现; 目标在 M5 完成.
+1. SW2 的 EXTI 回调与看门狗暂停已实现; `rst=IWDG` 与重启计数已接入.
 2. 串级 PID, 混控, 电机映射, 飞行状态机与新增平飞/转向状态已实现; 代码位于 `Core/Src/app/control/` 与 `Core/Src/app/drivers/motor.c`.
-3. 遥测 `0x02` 已填入实际 PWM, `mode`, `flags` 与 `ctrl_time`; 悬停与飞行性能仍需台架与 Gazebo 验证.
-4. 任务失活监控尚未实现; 目标在 M5 完成.
-5. 上电自检现覆盖 IMU `WHO_AM_I` 与 TIM4 PWM 启动; 时钟, RTC 与 IWDG 的显式失败标志待补.
+3. 遥测 `0x02` 已填入实际 PWM, `mode`, `flags` 与 `ctrl_time`; 悬停与飞行性能仍需台架与 M7 HIL 验证.
+4. 任务失活监控, 控制任务超时检测与通信错误标志已实现; 标志位见 [通信协议](protocol.md).
+5. 上电自检覆盖时钟, RTC, IWDG, IMU `WHO_AM_I` 与 TIM4 PWM; 启动横幅输出各项状态.
 6. `0x01` 三帧确认, 100 ms 回退 I2C, 设定超时与 I2C 失败进入 FAILSAFE 已实现; 新状态值 3-9 见 [通信协议](protocol.md).
+7. 时钟安全系统 (CSS) 与 I2C 总线锁死的 9 时钟恢复尚未实现; 当前依赖启动自检与断电重启.

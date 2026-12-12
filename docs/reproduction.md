@@ -17,13 +17,11 @@
 | 仿真串口 | USB-TTL 3.3 V 转换器, USART6, J3-9/10 |
 | 串口识别 | `tools/serial_ports.py`, 按 USB VID:PID 选择 |
 | 串口库 | pyserial 3.5 |
-| Gazebo | Gazebo Harmonic |
 
 每个 shell 会话先执行:
 
 ```bash
 export PROJ="$HOME/Documents/PlatformIO_project/EmbeddedSystem_Course_2026/FlightCtrl_STM32"
-export HIL_DIR="$HOME/Documents/PlatformIO_project/EmbeddedSystem_Course_2026/FlightCtrl_Gazebo"
 export BAUD_HIL=921600
 export BAUD_LOG=115200
 export JLINK="$HOME/.platformio/packages/tool-jlink/JLinkExe"
@@ -328,14 +326,6 @@ python3 tools/protocol_check.py --port "$DEV_HIL" --baud "$BAUD_HIL" --sequence 
 wait
 ```
 
-有上位机时执行 Gazebo 硬件在环:
-
-```bash
-cd "$HIL_DIR"
-timeout 600 gz sim -r worlds/flightctrl_hil.sdf 2>&1 | tee "$PROJ/experiments/run/m4_gazebo.log"
-cd "$PROJ"
-```
-
 示波器测量 PD12-PD15, 记录到 `experiments/run/m4_pwm.txt`.
 
 产物: `experiments/run/m4_*`; 代码位于 `Core/Src/app/control/pid.c`, `Core/Src/app/control/mixer.c`, `Core/Src/app/control/flight_fsm.c`, `Core/Src/app/drivers/motor.c`.
@@ -352,39 +342,199 @@ cd "$PROJ"
 8. `cmd=6` 的 `state=3`, 期望俯仰为 $-10^\circ$; `cmd=7` 的 `state=4`, 期望俯仰为 $+10^\circ$.
 9. `cmd=8` 的 `state=5`, 偏航角以 $-30^\circ/\text{s}$ 累积; `cmd=9` 的 `state=6`, 偏航角以 $+30^\circ/\text{s}$ 累积. 六轴偏航存在漂移, 允许较大误差, 只检查方向与量级.
 10. 平移与转向期间 `0x04` 的 flags bit0 与 bit1 为 0; 停止发送 `0x03` 100 ms 后 bit1 置位且进入 FAILSAFE.
-11. 仿真模式下 `0x02` 的 `mode=1`, 实物模式为 `0`.
+11. 实物模式 `0x02` 的 `mode=0`; 仿真模式 `mode=1` 在 M7 HIL 验证.
 
 ## 6. M5 故障处理
 
-目的: IWDG 复位, RTC 备份寄存器重启计数, 通信失效保护, USART1 启动横幅.
+目的: IWDG 复位, RTC 备份寄存器重启计数, IMU 断连, 任务失活, 控制超时, 通信错误, 启动自检与通信失效保护.
 
-执行:
+### 6.1 构建与启动自检
 
 ```bash
 mkdir -p experiments/run
 pio run 2>&1 | tee experiments/run/m5_build.log
 pio run -t upload
-python3 tools/serial_capture.py --port "$DEV_LOG" --baud "$BAUD_LOG" --seconds 60 --out experiments/run/m5_uart.log
+sleep 2
+python3 tools/serial_capture.py --port "$DEV_LOG" --baud "$BAUD_LOG" --seconds 30 --out experiments/run/m5_selftest_wdg.log --prefix '[BOOT],[STAT],[KEY]' --dedup
 ```
 
-按下 SW2 后再次执行:
+采集启动后按一次 RESET. 启动横幅应包含 `clk`, `rtc`, `iwdg`, `imu`, `cal`, `pwm`, `bz` 与 `boot` 计数, 其中前六项 1 表示正常. 任一为 0 时禁止解锁.
+
+### 6.2 SW2 停狗与重启计数
+
+在 6.1 的采集窗口内, RESET 后约 5 s 按一次 SW2. 预期出现第二条启动横幅:
+
+- `rst=IWDG`.
+- `boot` 计数比 RESET 后加一.
+- 四路 PWM 在复位后回到 1000.
+
+IWDG 超时由预分频 32 与重装值 999 固定为 1.0 s; 无示波器时不测精确时间.
+
+### 6.3 设定帧超时与 USART6 断连
+
+先发送起飞与悬停, 再停止发送 `0x03`:
 
 ```bash
-python3 tools/serial_capture.py --port "$DEV_LOG" --baud "$BAUD_LOG" --seconds 60 --out experiments/run/m5_uart_after.log
+python3 tools/protocol_check.py --port "$DEV_HIL" --baud "$BAUD_HIL" --sequence 5:50,1:400,2:500 2>&1 | tee experiments/run/m5_setpoint_timeout.log
 ```
 
-产物: `experiments/run/m5_*`; 代码位于 `Core/Src/app/status/`.
+预期 `status_states=[0,1,2,8]`, flags bit1 置位, 四路 PWM 回到 1000.
 
-验收:
+物理断开 USART6 转换器时重复上述序列, 预期 100 ms 内同样进入 FAILSAFE, flags bit1 置位.
+
+### 6.4 IMU 断连
+
+发送起飞与悬停序列, 在悬停期间拔掉 MPU6050 的 SCL/SDA 或 VCC:
+
+```bash
+python3 tools/protocol_check.py --port "$DEV_HIL" --baud "$BAUD_HIL" --sequence 5:50,1:400,2:3000 2>&1 | tee experiments/run/m5_imu_disconnect.log
+```
+
+预期 20 ms 内进入 FAILSAFE, `status_states=[0,1,2,8]`, flags bit3 置位, 四路 PWM 回到 1000.
+
+### 6.5 通信错误注入
+
+发送 200 帧损坏校验和, 再恢复正常通信:
+
+```bash
+python3 tools/protocol_check.py --port "$DEV_HIL" --baud "$BAUD_HIL" --frames 200 --cmd 1 --throttle 1000 --bad-checksum 2>&1 | tee experiments/run/m5_comm_error.log
+```
+
+预期 `flags_or` 的 bit7 置位; 1 s 无新错误后清除.
+
+### 6.6 任务失活注入
+
+目的: 让 `Task_Comm` 心跳停止更新, 验证 20 ms 失活检测.
+
+先备份源文件:
+
+```bash
+cp Core/Src/app/app_tasks.c experiments/run/m5_app_tasks_backup.c
+```
+
+在 `App_TaskComm` 中找到 `comm_heartbeat_tick = xTaskGetTickCount();`, 临时改为:
+
+```c
+if (xTaskGetTickCount() < 3000U) {
+    comm_heartbeat_tick = xTaskGetTickCount();
+}
+```
+
+烧录并生成日志:
+
+```bash
+pio run -t upload
+python3 tools/protocol_check.py --port "$DEV_HIL" --baud "$BAUD_HIL" --sequence 5:50,1:400,2:1000 2>&1 | tee experiments/logs/m5/fault_inject_comm_2026-12-12.log
+```
+
+预期 `status_states=[1,2,8]`, `status_flags_or` 的 bit5 置位, 状态进入 FAILSAFE.
+
+### 6.7 控制周期超时注入
+
+目的: 让 `Task_Control` 单周期超过 4 ms, 验证控制超时检测与故障锁存.
+
+先恢复 6.6 的备份, 避免心跳注入与控制注入叠加:
+
+```bash
+cp experiments/run/m5_app_tasks_backup.c Core/Src/app/app_tasks.c
+```
+
+在 `App_TaskControl` 的 `uint32_t now_tick = xTaskGetTickCount();` 之后临时插入:
+
+```c
+static uint8_t fault_injected = 0U;
+if (now_tick > 1500U && fault_injected == 0U) {
+    fault_injected = 1U;
+    uint32_t wait_start = DWT->CYCCNT;
+    uint32_t wait_cycles = (SystemCoreClock / 1000U) * 10U;
+    while ((DWT->CYCCNT - wait_start) < wait_cycles) {
+    }
+}
+```
+
+烧录并生成日志:
+
+```bash
+pio run -t upload
+python3 tools/protocol_check.py --port "$DEV_HIL" --baud "$BAUD_HIL" --sequence 5:50,1:400,2:1000 2>&1 | tee experiments/logs/m5/fault_inject_overrun_2026-12-12.log
+```
+
+预期 `status_states=[1,2,8]`, `status_flags_or` 的 bit5 置位, 控制超时后进入 FAILSAFE.
+
+### 6.8 恢复正式固件
+
+```bash
+cp experiments/run/m5_app_tasks_backup.c Core/Src/app/app_tasks.c
+pio run -t upload
+```
+
+测试代码不得提交. bit5 为锁存标志, 故障清除后仍需 `cmd=5` 才能回到 DISARMED.
+
+### 6.9 产物与验收
+
+产物: `experiments/run/m5_*` 与 `experiments/logs/m5/fault_inject_*`; 代码位于 `Core/Src/app/app_tasks.c` 与 `Core/Src/app/protocol/`.
 
 1. `experiments/run/m5_build.log` 最后一行包含 `SUCCESS`.
-2. 按下 SW2 后 $1.0\ \text{s} \pm 0.1\ \text{s}$ 内复位.
-3. `experiments/run/m5_uart_after.log` 中重启计数比 `experiments/run/m5_uart.log` 加一, 且启动横幅含复位原因.
-4. 停止发送 `0x03` 100 ms 后 LED1 切换为 2 Hz, 油门回到 1000, `0x04` 的 flags bit1 置位; 恢复发送后清除.
-5. 拔掉 USART6 后 100 ms 内 LED1 切换为 2 Hz, 油门回到 1000; USART1 记录设定超时事件.
-6. 用调试器暂停 `Task_Comm` 超过 20 ms, `0x04` 的 flags bit5 置位, 油门回到 1000.
+2. 6.1 与 6.2 的启动横幅 `clk`, `rtc`, `iwdg`, `imu`, `cal`, `pwm` 均为 1; SW2 后 `boot` 加一且 `rst=IWDG`.
+3. 6.3 停止 `0x03` 或断开 USART6 后 100 ms 内进入 FAILSAFE, flags bit1 置位.
+4. 6.4 悬停中拔掉 MPU6050 后 20 ms 内进入 FAILSAFE, flags bit3 置位.
+5. 6.5 损坏校验和后 flags bit7 置位, 1 s 无新错误后清除.
+6. 6.6 停止心跳后 flags bit5 锁存并进入 FAILSAFE.
+7. 6.7 单周期超过 4 ms 后 flags bit5 锁存并进入 FAILSAFE, `[STAT]` 的 `ovr` 递增.
+8. 故障清除后仅 `cmd=5` 能回到 DISARMED; 故障未清除时 `cmd=5` 保持 FAILSAFE.
 
-## 7. M6 硬件在环与冻结
+## 7. M6 HIL 框架构建
+
+目的: 建立 Gazebo Harmonic 与 ROS 2 的 HIL 工作区, 完成世界, 模型, 串口桥接与构建. 本阶段只验证框架可构建与可连通, 不做闭环性能验收.
+
+前置环境: Ubuntu 24.04, ROS 2 Jazzy, Gazebo Harmonic, `ros_gz`, `colcon`.
+
+### 7.1 工作区与依赖
+
+```bash
+export HIL_DIR="$HOME/Documents/PlatformIO_project/EmbeddedSystem_Course_2026/FlightCtrl_Gazebo"
+sudo apt update
+sudo apt install ros-jazzy-desktop ros-jazzy-ros-gz gz-harmonic
+mkdir -p "$HIL_DIR/src/flightctrl_hil"/{config,launch,src,urdf,worlds}
+```
+
+### 7.2 包结构
+
+`src/flightctrl_hil` 至少包含:
+
+1. `package.xml` 与 `CMakeLists.txt`: `ament_cmake`, `rclcpp`, `ros_gz_bridge`, `geometry_msgs`.
+2. `worlds/flightctrl_hil.sdf`: 四旋翼刚体, IMU, 四个旋翼推力与反扭矩接口.
+3. `urdf/quadrotor.urdf.xacro`: 质量, 惯量, 轴距与旋翼安装位置.
+4. `src/serial_bridge.cpp`: 921600 串口, 发送 `0x01` 传感器帧, 接收 `0x02` PWM 遥测与 `0x04` 状态.
+5. `launch/hil.launch.py`: 启动 Gazebo, 世界, 桥接节点.
+
+### 7.3 构建
+
+```bash
+cd "$HIL_DIR"
+source /opt/ros/jazzy/setup.bash
+colcon build --symlink-install 2>&1 | tee "$PROJ/experiments/run/m6_build.log"
+source install/setup.bash
+ros2 pkg list | grep flightctrl_hil
+```
+
+### 7.4 世界与桥接自检
+
+```bash
+cd "$HIL_DIR"
+source install/setup.bash
+gz sim -s -r src/flightctrl_hil/worlds/flightctrl_hil.sdf --iterations 100 2>&1 | tee "$PROJ/experiments/run/m6_world.log"
+timeout 10 ros2 run flightctrl_hil serial_bridge --ros-args -p port:="$DEV_HIL" -p baud:=921600 2>&1 | tee "$PROJ/experiments/run/m6_bridge.log"
+```
+
+### 7.5 验收
+
+1. `experiments/run/m6_build.log` 中 `colcon build` 成功, `ros2 pkg list` 能列出 `flightctrl_hil`.
+2. `experiments/run/m6_world.log` 中世界加载并完成 100 步, 无插件错误.
+3. `experiments/run/m6_bridge.log` 中串口打开成功, 桥接持续发送 `0x01`, 接收 `0x02`, 校验错误为 0.
+4. 本阶段不验收姿态响应, 端到端延迟与连续运行.
+
+## 8. M7 硬件在环与冻结
 
 目的: Gazebo 硬件在环连续运行, 文档冻结.
 
@@ -392,24 +542,26 @@ python3 tools/serial_capture.py --port "$DEV_LOG" --baud "$BAUD_LOG" --seconds 6
 
 ```bash
 mkdir -p experiments/run
-pio run 2>&1 | tee experiments/run/m6_build.log
+pio run 2>&1 | tee experiments/run/m7_build.log
 pio run -t upload
 cd "$HIL_DIR"
-timeout 600 gz sim -r worlds/flightctrl_hil.sdf 2>&1 | tee "$PROJ/experiments/run/m6_gazebo.log"
+source install/setup.bash
+timeout 600 ros2 launch flightctrl_hil hil.launch.py 2>&1 | tee "$PROJ/experiments/run/m7_hil.log"
 cd "$PROJ"
-markdownlint-cli2 "**/*.md" 2>&1 | tee experiments/run/m6_markdownlint.log
+markdownlint-cli2 "**/*.md" 2>&1 | tee experiments/run/m7_markdownlint.log
 ```
 
-产物: `experiments/run/m6_*`.
+产物: `experiments/run/m7_*`.
 
 验收:
 
-1. `experiments/run/m6_build.log` 最后一行包含 `SUCCESS`.
-2. `experiments/run/m6_gazebo.log` 对应连续运行 10 min 无模式切换, 无 IWDG 复位.
+1. `experiments/run/m7_build.log` 最后一行包含 `SUCCESS`.
+2. `experiments/run/m7_hil.log` 对应连续运行 10 min 无模式切换, 无 IWDG 复位.
 3. 端到端延迟小于 $10\ \text{ms}$.
-4. `experiments/run/m6_markdownlint.log` 中 `0 issues`.
+4. `experiments/run/m7_markdownlint.log` 中 `0 issues`.
+5. `0x02` 的 `mode=1`, 传感器数据来自 `0x01`.
 
-## 8. 静态检查
+## 9. 静态检查
 
 ```bash
 clang-format --dry-run --Werror Core/Src/app/**/*.c Core/Inc/app/**/*.h
@@ -421,7 +573,7 @@ experiments/run/test_m4 2>&1 | tee experiments/run/m4_unit_test.log
 
 `compile_commands.json` 为生成物, 不提交. `tests/host/test_m4.c` 在主机上验证混控力矩回算, PID 方向与 FSM 迁移, 不依赖 HAL.
 
-## 9. 交付前检查
+## 10. 交付前检查
 
 ```bash
 git status --short

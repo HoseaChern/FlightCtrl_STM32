@@ -56,7 +56,7 @@ $$
 | 4 | 2 | pwm3 | uint16 | 微秒 |
 | 6 | 2 | pwm4 | uint16 | 微秒 |
 | 8 | 1 | mode | uint8 | 0 实物, 1 仿真 |
-| 9 | 1 | flags | uint8 | bit0 传感器超时, bit1 设定超时, bit2 饱和, bit3 I2C 失败, bit4 异常显示, bit5 任务失活, bit6 标定无效 |
+| 9 | 1 | flags | uint8 | bit0 传感器超时, bit1 设定超时, bit2 饱和, bit3 I2C 失败, bit4 异常显示, bit5 任务失活或控制超时, bit6 标定无效, bit7 通信错误 |
 | 10 | 2 | last_cnt | uint16 | 最近一帧有效报文的 CNT |
 | 12 | 2 | ctrl_time | uint16 | 控制任务耗时, 0.1 ms 单位 |
 
@@ -98,7 +98,7 @@ $$
 | 6 | 2 | tx_cnt | uint16 | 报文发送计数, 0-9999 |
 | 8 | 2 | rx_cnt | uint16 | 正确接收计数, 0-9999 |
 | 10 | 1 | state | uint8 | 飞行状态 |
-| 11 | 1 | flags | uint8 | bit0 传感器超时, bit1 设定超时, bit2 饱和, bit3 I2C 失败, bit4 异常显示, bit5 任务失活, bit6 标定无效 |
+| 11 | 1 | flags | uint8 | bit0 传感器超时, bit1 设定超时, bit2 饱和, bit3 I2C 失败, bit4 异常显示, bit5 任务失活或控制超时, bit6 标定无效, bit7 通信错误 |
 | 12 | 2 | reserved | uint16 | 置 0 |
 
 `state` 取值: 0 DISARMED, 1 TAKEOFF, 2 HOVER, 3 FORWARD, 4 BACKWARD, 5 TURN_LEFT_FORWARD, 6 TURN_RIGHT_FORWARD, 7 LAND, 8 FAILSAFE, 9 MANUAL.
