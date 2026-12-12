@@ -173,9 +173,7 @@ def main() -> int:
 
     status_times = [frame[3] for frame in status]
     if len(status_times) > 1:
-        status_intervals = [
-            (b - a) * 1000.0 for a, b in itertools.pairwise(status_times)
-        ]
+        status_intervals = [(b - a) * 1000.0 for a, b in itertools.pairwise(status_times)]
         print(f"status_received={len(status)}")
         print(f"status_interval_ms_mean={statistics.mean(status_intervals):.3f}")
         print(f"status_interval_ms_stdev={statistics.pstdev(status_intervals):.3f}")

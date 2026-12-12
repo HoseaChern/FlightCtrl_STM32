@@ -17,11 +17,7 @@ def main() -> int:
     args = parser.parse_args()
 
     vid, pid = ROLES[args.role]
-    matches = [
-        port.device
-        for port in list_ports.comports()
-        if port.vid == vid and port.pid == pid
-    ]
+    matches = [port.device for port in list_ports.comports() if port.vid == vid and port.pid == pid]
     if len(matches) != 1:
         print(
             f"expected one adapter with VID:PID {vid:04x}:{pid:04x}, "

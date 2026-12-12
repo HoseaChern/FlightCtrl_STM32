@@ -17,9 +17,7 @@ def main() -> int:
         default="",
         help="comma-separated line prefixes to keep, e.g. [BOOT],[STAT],[KEY]",
     )
-    parser.add_argument(
-        "--dedup", action="store_true", help="drop consecutive duplicate lines"
-    )
+    parser.add_argument("--dedup", action="store_true", help="drop consecutive duplicate lines")
     args = parser.parse_args()
 
     prefixes = tuple(part for part in args.prefix.split(",") if part)
