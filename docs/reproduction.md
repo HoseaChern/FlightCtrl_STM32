@@ -21,7 +21,7 @@
 每个 shell 会话先执行:
 
 ```bash
-export PROJ="$HOME/Documents/PlatformIO_project/EmbeddedSystem_Course_2026/FlightCtrl_STM32"
+export PROJ="$(pwd)"
 export BAUD_HIL=921600
 export BAUD_LOG=115200
 export JLINK="$HOME/.platformio/packages/tool-jlink/JLinkExe"
@@ -33,6 +33,8 @@ git status --short
 ```
 
 `DEV_LOG` 由 USB VID:PID `0403:6001` (FTDI FT232R, USART1 的 USB-RS232) 识别, `DEV_HIL` 由 `10c4:ea60` (CP210x, USART6 的 3.3 V TTL) 识别. `ttyUSB` 编号随 USB 枚举顺序变化, 不使用固定编号. 每次实验前 `git status --short` 为空.
+
+本文件在下位机工作区根目录执行. 上位机工作区为同级的 `../FlightCtrl_Gazebo`, 只通过 USART6 的 20 字节协议与本工作区耦合: 上位机不实现控制律, 下位机不依赖 Gazebo/ROS. 上位机构建命令见其 `docs/reproduction.md`, M6 只在本文件登记跨工作区验收.
 
 ## 1. M0 工程骨架与调度
 
@@ -489,41 +491,43 @@ pio run -t upload
 
 前置环境: Ubuntu 24.04, ROS 2 Jazzy, Gazebo Harmonic, `ros_gz`, `colcon`.
 
-### 7.1 工作区与依赖
+### 7.1 工作区定位与依赖
+
+上位机工作区与 `PROJ` 同级:
 
 ```bash
-export HIL_DIR="$HOME/Documents/PlatformIO_project/EmbeddedSystem_Course_2026/FlightCtrl_Gazebo"
-sudo apt update
-sudo apt install ros-jazzy-desktop ros-jazzy-ros-gz gz-harmonic
-mkdir -p "$HIL_DIR/src/flightctrl_hil"/{config,launch,src,urdf,worlds}
+export HIL_DIR="$(cd "$PROJ/../FlightCtrl_Gazebo" && pwd)"
+source /opt/ros/jazzy/setup.bash
+ros2 pkg prefix ros_gz_bridge
+gz sim --versions
 ```
 
-### 7.2 包结构
+上位机不实现控制律, 下位机不包含 Gazebo/ROS 头文件. 两者只通过 USART6 的 20 字节协议耦合. 上位机构建与运行的完整命令见同级 `../FlightCtrl_Gazebo/docs/reproduction.md`, 本机构建入口如下.
 
-`src/flightctrl_hil` 至少包含:
-
-1. `package.xml` 与 `CMakeLists.txt`: `ament_cmake`, `rclcpp`, `ros_gz_bridge`, `geometry_msgs`.
-2. `worlds/flightctrl_hil.sdf`: 四旋翼刚体, IMU, 四个旋翼推力与反扭矩接口.
-3. `urdf/quadrotor.urdf.xacro`: 质量, 惯量, 轴距与旋翼安装位置.
-4. `src/serial_bridge.cpp`: 921600 串口, 发送 `0x01` 传感器帧, 接收 `0x02` PWM 遥测与 `0x04` 状态.
-5. `launch/hil.launch.py`: 启动 Gazebo, 世界, 桥接节点.
-
-### 7.3 构建
+### 7.2 构建
 
 ```bash
 cd "$HIL_DIR"
-source /opt/ros/jazzy/setup.bash
-colcon build --symlink-install 2>&1 | tee "$PROJ/experiments/run/m6_build.log"
+colcon build --symlink-install --cmake-args -DCMAKE_EXPORT_COMPILE_COMMANDS=ON 2>&1 | tee "$PROJ/experiments/run/m6_build.log"
 source install/setup.bash
 ros2 pkg list | grep flightctrl_hil
 ```
 
-### 7.4 世界与桥接自检
+### 7.3 世界加载
 
 ```bash
 cd "$HIL_DIR"
+source /opt/ros/jazzy/setup.bash
 source install/setup.bash
 gz sim -s -r src/flightctrl_hil/worlds/flightctrl_hil.sdf --iterations 100 2>&1 | tee "$PROJ/experiments/run/m6_world.log"
+```
+
+### 7.4 串口桥接
+
+```bash
+cd "$HIL_DIR"
+source /opt/ros/jazzy/setup.bash
+source install/setup.bash
 timeout 10 ros2 run flightctrl_hil serial_bridge --ros-args -p port:="$DEV_HIL" -p baud:=921600 2>&1 | tee "$PROJ/experiments/run/m6_bridge.log"
 ```
 
