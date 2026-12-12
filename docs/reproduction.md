@@ -318,7 +318,7 @@ python3 tools/protocol_check.py --port "$DEV_HIL" --baud "$BAUD_HIL" --sequence 
 python3 tools/protocol_check.py --port "$DEV_HIL" --baud "$BAUD_HIL" --sequence 5:50,1:400,4:200,5:200 2>&1 | tee experiments/run/m4_failsafe.log
 ```
 
-每段以 `5:50` 的 `cmd=5` 归零到 DISARMED, 使各测试独立; 若当前处于 FAILSAFE, `cmd=5` 同时完成解除.
+每段以 `5:50` 的 `mode=4` 归零到 DISARMED, 使各测试独立; 若当前处于 FAILSAFE, `mode=4` 同时完成解除.
 
 同时采集 USART1 的 `[FSM]` 迁移日志:
 
@@ -338,7 +338,7 @@ wait
 2. PWM 频率为 $200\ \text{Hz} \pm 1\%$, 脉宽误差小于 $2\ \mu s$.
 3. $10^\circ$ 阶跃上升时间小于 $0.2\ \text{s}$, 超调小于 20%.
 4. 悬停油门为 $1606\ \mu s \pm 5\%$.
-5. `cmd=1` 后 2 s 内由 DISARMED 进入 HOVER; `cmd=3` 后 2 s 内进入 DISARMED; `cmd=4` 立即进入 FAILSAFE; `cmd=5` 且故障清除后回到 DISARMED.
+5. `cmd=1` 后 2 s 内由 DISARMED 进入 HOVER; `mode=3` 受控下降并在高度低于 0.05 m 后进入 DISARMED; `mode=4` 且故障清除后回到 DISARMED.
 6. USART1 出现对应的状态迁移日志, `0x04` 的 `state` 与日志一致.
 7. `0x02` 的 PWM 值与 TIM4 CCR 换算的脉宽一致, 误差小于 $2\ \mu s$.
 8. `cmd=6` 的 `state=3`, 期望俯仰为 $-10^\circ$; `cmd=7` 的 `state=4`, 期望俯仰为 $+10^\circ$.
@@ -470,7 +470,7 @@ cp experiments/run/m5_app_tasks_backup.c Core/Src/app/app_tasks.c
 pio run -t upload
 ```
 
-测试代码不得提交. bit5 为锁存标志, 故障清除后仍需 `cmd=5` 才能回到 DISARMED.
+测试代码不得提交. bit5 为锁存标志, 故障清除后仍需 `mode=4` 才能回到 DISARMED.
 
 ### 6.9 产物与验收
 
@@ -483,7 +483,7 @@ pio run -t upload
 5. 6.5 损坏校验和后 flags bit7 置位, 1 s 无新错误后清除.
 6. 6.6 停止心跳后 flags bit5 锁存并进入 FAILSAFE.
 7. 6.7 单周期超过 4 ms 后 flags bit5 锁存并进入 FAILSAFE, `[STAT]` 的 `ovr` 递增.
-8. 故障清除后仅 `cmd=5` 能回到 DISARMED; 故障未清除时 `cmd=5` 保持 FAILSAFE.
+8. 故障清除后仅 `mode=4` 能回到 DISARMED; 故障未清除时 `mode=4` 保持 FAILSAFE.
 
 ## 7. M6 HIL 框架构建
 

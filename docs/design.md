@@ -362,17 +362,17 @@ static void (*const state_handler_table[FLIGHT_STATE_COUNT])(FlightFsm*, const F
 | 状态 | 油门 | 姿态 | 迁移条件 |
 | --- | --- | --- | --- |
 | DISARMED | 1000 | 水平 | `cmd=1` -> TAKEOFF |
-| TAKEOFF | 由 1000 线性升至 $u_h$ | 水平 | 到达 $u_h$ 后 -> HOVER; `cmd=4` -> FAILSAFE |
-| HOVER | $u_h$ | 水平, 偏航跟随测量值 | `cmd=6/7/8/9` 进入对应平飞; `cmd=0` -> MANUAL; `cmd=3` -> LAND |
+| TAKEOFF | 高度闭环爬升 | 水平 | 2 s 后 -> HOVER |
+| HOVER | 高度保持 | 水平, 偏航跟随测量值 | `mode=0` -> MANUAL; `mode=3` -> LAND; `mode=4` -> DISARMED |
 | FORWARD | $u_h$ | $\theta_d=-10^\circ$ | `cmd=2` -> HOVER; `cmd=7` -> BACKWARD |
 | BACKWARD | $u_h$ | $\theta_d=+10^\circ$ | `cmd=2` -> HOVER; `cmd=6` -> FORWARD |
 | TURN_LEFT_FORWARD | $u_h$ | $\theta_d=-10^\circ$, $\dot\psi_d=-30^\circ/\text{s}$ | `cmd=2` -> HOVER; `cmd=6/7` 退出转向 |
 | TURN_RIGHT_FORWARD | $u_h$ | $\theta_d=-10^\circ$, $\dot\psi_d=+30^\circ/\text{s}$ | `cmd=2` -> HOVER; `cmd=6/7` 退出转向 |
 | LAND | 由 $u_h$ 线性降至 1000 | 水平 | 到达 1000 后 -> DISARMED |
-| FAILSAFE | 1000 | 水平 | `cmd=5` 且故障清除 -> DISARMED |
-| MANUAL | `0x03` 油门 | `0x03` 滚转/俯仰/偏航, 倾角限 $\pm30^\circ$ | `cmd=2` -> HOVER; `cmd=3` -> LAND |
+| FAILSAFE | 1000 | 水平 | `mode=4` 且故障清除 -> DISARMED |
+| MANUAL | 速度/高度外环 | 由速度指令解算姿态 | `mode=2` -> HOVER; `mode=3` -> LAND |
 
-任意飞行状态收到 `cmd=4` 或设定帧超时 100 ms 时进入 FAILSAFE.
+任意飞行状态设定帧超时 100 ms 时进入 FAILSAFE.
 
 起飞与降落为时间斜坡, 悬停油门取第 5 节的理论值 $u_h=1606.4\ \mu s$:
 

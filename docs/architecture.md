@@ -91,7 +91,7 @@ Task_Log 1 s
 | 独立看门狗复位 | IWDG 超时 | 硬件复位, `rst=IWDG` | 启动横幅 |
 | 欠压复位 | RCC 复位标志 | 记录 `rst=BOR`, 重启计数加一 | 启动横幅 |
 
-SW2 按下后 `Task_Control` 停止喂狗, 1 s 后 IWDG 复位, 用于验证复位链路. 所有进入 FAILSAFE 的故障, 只有在故障清除且收到 `cmd=5` 后回到 DISARMED.
+SW2 按下后 `Task_Control` 停止喂狗, 1 s 后 IWDG 复位, 用于验证复位链路. 所有进入 FAILSAFE 的故障, 只有在故障清除且收到 `mode=4` 后回到 DISARMED.
 
 ### 5.1 独立看门狗
 
@@ -144,7 +144,7 @@ LED1 正常以 1 Hz 方波翻转, 半周期 500 ms. 以下任一条件成立时�
 ### 5.6 产品级约束
 
 1. 上电自检: 时钟, I2C 与 MPU6050 `WHO_AM_I`, RTC, IWDG 与 TIM4 PWM. 启动横幅输出 `clk`, `rtc`, `iwdg`, `imu`, `cal`, `pwm` 与 `boot` 计数, 前六项 1 表示正常; 任一失败时禁止解锁, 保持四路 PWM 为 1000, LED 2 Hz.
-2. 安全输出: 上电默认 DISARMED, 四路 PWM 为 1000; 非怠速输出仅在 TAKEOFF, HOVER, LAND 且设定帧有效时允许; DISARMED 只接受 `cmd=1`, FAILSAFE 只接受 `cmd=5` 回到 DISARMED.
+2. 安全输出: 上电默认 DISARMED, 四路 PWM 为 1000; 非怠速输出仅在 TAKEOFF, HOVER, LAND 且设定帧有效时允许; DISARMED 只接受 `cmd=1`, FAILSAFE 只接受 `mode=4` 回到 DISARMED.
 3. 任务存活: `Task_Comm` 与 `Task_Status` 各自递增心跳计数, `Task_Control` 检查; `Task_Comm` 超过 20 ms 或 `Task_Status` 超过 200 ms 未更新时进入 FAILSAFE, LED 2 Hz, 置任务失活标志. `Task_Log` 不参与安全判定, `Task_Control` 自身由 IWDG 监控.
 4. 故障计数: I2C 错误, 校验错误, 丢包, 发送队列丢弃与控制任务超时分别计数; 任务失活以 flags bit5 表示; 5 s 汇总输出, 重启清零.
 5. 标定: 陀螺零偏带版本与校验值保存在非易失区; 校验失败时重新标定; 启动横幅输出标定状态.

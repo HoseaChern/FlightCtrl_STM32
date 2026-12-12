@@ -62,16 +62,16 @@ def main() -> int:
     parser.add_argument("--port", required=True)
     parser.add_argument("--baud", type=int, default=921600)
     parser.add_argument("--frames", type=int, default=2000)
-    parser.add_argument("--cmd", type=int, default=0)
+    parser.add_argument("--mode", type=int, default=4)
     parser.add_argument(
         "--sequence",
         default="",
-        help="command sequence, e.g. 1:400,2:100,6:400 (cmd:frames)",
+        help="mode sequence, e.g. 1:400,2:100,3:400 (mode:frames)",
     )
-    parser.add_argument("--throttle", type=int, default=1500)
-    parser.add_argument("--roll", type=int, default=0)
-    parser.add_argument("--pitch", type=int, default=0)
-    parser.add_argument("--yaw", type=int, default=0)
+    parser.add_argument("--dir-north", type=int, default=0)
+    parser.add_argument("--dir-east", type=int, default=0)
+    parser.add_argument("--speed", type=int, default=0, help="horizontal speed, cm/s")
+    parser.add_argument("--vz", type=int, default=0, help="vertical speed, cm/s down")
     parser.add_argument(
         "--bad-checksum",
         action="store_true",
@@ -87,22 +87,22 @@ def main() -> int:
                 parser.error(f"invalid sequence step: {token}")
             steps.append((int(fields[0]), int(fields[1])))
     else:
-        steps = [(args.cmd, args.frames)]
+        steps = [(args.mode, args.frames)]
 
     ser = serial.Serial(args.port, args.baud, timeout=0)
     parser = Parser()
 
     next_send = time.monotonic()
     sent = 0
-    for cmd, count in steps:
+    for mode, count in steps:
         payload = struct.pack(
-            "<hhhHB5s",
-            args.roll,
-            args.pitch,
-            args.yaw,
-            args.throttle,
-            cmd & 0xFF,
-            b"\0" * 5,
+            "<bbHhB7s",
+            max(-1, min(1, args.dir_north)),
+            max(-1, min(1, args.dir_east)),
+            max(0, min(65535, args.speed)),
+            max(-32768, min(32767, args.vz)),
+            mode & 0xFF,
+            b"\0" * 7,
         )
         for _ in range(count):
             frame = build_frame(ID_SETPOINT, sent, payload)

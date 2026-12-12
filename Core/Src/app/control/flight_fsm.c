@@ -31,8 +31,6 @@ static FlightEvent event_from_cmd(uint8_t cmd) {
     case 3U:
         return FLIGHT_EVENT_LAND;
     case 4U:
-        return FLIGHT_EVENT_LAND;
-    case 5U:
         return FLIGHT_EVENT_RELEASE;
     case 6U:
         return FLIGHT_EVENT_FORWARD;
