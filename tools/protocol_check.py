@@ -72,6 +72,11 @@ def main() -> int:
     parser.add_argument("--roll", type=int, default=0)
     parser.add_argument("--pitch", type=int, default=0)
     parser.add_argument("--yaw", type=int, default=0)
+    parser.add_argument(
+        "--bad-checksum",
+        action="store_true",
+        help="corrupt the checksum of every sent frame",
+    )
     args = parser.parse_args()
 
     if args.sequence:
@@ -100,7 +105,10 @@ def main() -> int:
             b"\0" * 5,
         )
         for _ in range(count):
-            ser.write(build_frame(ID_SETPOINT, sent, payload))
+            frame = build_frame(ID_SETPOINT, sent, payload)
+            if args.bad_checksum:
+                frame = frame[:-1] + bytes([frame[-1] ^ 0xFF])
+            ser.write(frame)
             sent += 1
             if ser.in_waiting:
                 parser.feed(ser.read(ser.in_waiting))
@@ -181,6 +189,10 @@ def main() -> int:
         payload = status[-1][2]
         print(f"status_state={payload[10]}")
         print(f"status_flags=0x{payload[11]:02x}")
+        status_flags_or = 0
+        for frame in status:
+            status_flags_or |= frame[2][11]
+        print(f"status_flags_or=0x{status_flags_or:02x}")
         states = []
         for frame in status:
             state = frame[2][10]
