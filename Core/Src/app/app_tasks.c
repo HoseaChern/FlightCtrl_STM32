@@ -268,6 +268,16 @@ static void log_line(const char* line, int length) {
     (void)HAL_UART_Transmit(&huart1, (uint8_t*)line, (uint16_t)length, 100U);
 }
 
+static void i2c_bus_pullup(void) {
+    GPIO_InitTypeDef gpio = {0};
+    gpio.Pin = GPIO_PIN_6 | GPIO_PIN_7;
+    gpio.Mode = GPIO_MODE_AF_OD;
+    gpio.Pull = GPIO_PULLUP;
+    gpio.Speed = GPIO_SPEED_FREQ_HIGH;
+    gpio.Alternate = GPIO_AF4_I2C1;
+    HAL_GPIO_Init(GPIOB, &gpio);
+}
+
 static void pwm_idle_init(void) {
     pwm_ok = 1U;
     __HAL_TIM_SET_COMPARE(&htim4, TIM_CHANNEL_1, 500U);
@@ -290,6 +300,7 @@ void App_TasksInit(void) {
     UartProtocol_Init();
     Attitude_Init();
     keys_init();
+    i2c_bus_pullup();
     pwm_idle_init();
     imu_status = MPU6050_Init(&hi2c1);
     bias_init();

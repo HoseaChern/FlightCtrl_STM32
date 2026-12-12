@@ -30,7 +30,7 @@ SW1 用于异常显示, 由 `Task_Status` 每 50 ms 扫描; SW2 使用 EXTI11, �
 1. USART1 为 RS232 电平, 必须经 USB-RS232 转换器接 J6 的 2/3/5 脚, 不能直接接 3.3 V TTL.
 2. USART6 为 3.3 V TTL, 接 J3-9/10. PC6/PC7 与 DCMI D0/D1 复用, 使用 USART6 时禁用摄像头.
 3. 板载 24C02 固定占用 PB8/PB9, 不引出到 J3/J10, 不作为外部传感器总线.
-4. I2C1 使用 J3-14 (PB6 SCL) 与 J3-5 (PB7 SDA). PB6 同时是 CAN2_TX, PB7 同时是 DCMI_VSYNC; 使用 I2C1 时必须禁用 CAN2 与 DCMI. 模块必须自带 SCL/SDA 上拉, 典型 4.7 kΩ.
+4. I2C1 使用 J3-14 (PB6 SCL) 与 J3-5 (PB7 SDA). PB6 同时是 CAN2_TX, PB7 同时是 DCMI_VSYNC; 使用 I2C1 时必须禁用 CAN2 与 DCMI. 模块必须自带 SCL/SDA 上拉, 典型 4.7 kΩ. 固件额外启用 PB6/PB7 内部上拉, 用于模块断开时保持总线空闲, 不作为 400 kHz 的主上拉.
 5. TIM4 使用 PD12-PD15. PD14/PD15 与 DCMI SCCB 复用, 使用 TIM4 时禁用摄像头.
 6. LED 与按键均为低有效. 按键外部已有 10 kΩ 上拉, 内部上拉可保留.
 
