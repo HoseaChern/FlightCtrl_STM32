@@ -9,7 +9,6 @@
 #define FLIGHT_LAND_TIME_S 2.0f
 #define FLIGHT_FORWARD_PITCH_RAD (10.0f * FLIGHT_DEG_TO_RAD)
 #define FLIGHT_TURN_RATE_RAD_S (30.0f * FLIGHT_DEG_TO_RAD)
-#define FLIGHT_MAX_MANUAL_TILT_RAD (30.0f * FLIGHT_DEG_TO_RAD)
 
 static float clampf(float value, float low, float high) {
     if (value < low) {
@@ -32,7 +31,7 @@ static FlightEvent event_from_cmd(uint8_t cmd) {
     case 3U:
         return FLIGHT_EVENT_LAND;
     case 4U:
-        return FLIGHT_EVENT_STOP;
+        return FLIGHT_EVENT_LAND;
     case 5U:
         return FLIGHT_EVENT_RELEASE;
     case 6U:
@@ -260,24 +259,11 @@ static void state_failsafe(FlightFsm* fsm, const FlightFsmInput* input) {
 }
 
 static void state_manual(FlightFsm* fsm, const FlightFsmInput* input) {
-    const UartProtocolSetpoint* setpoint = input->setpoint;
-    if (setpoint == 0) {
-        state_failsafe(fsm, input);
-        return;
-    }
-
-    fsm->out.roll_d = clampf(
-        (float)setpoint->roll_cdeg * 0.01f * FLIGHT_DEG_TO_RAD,
-        -FLIGHT_MAX_MANUAL_TILT_RAD,
-        FLIGHT_MAX_MANUAL_TILT_RAD
-    );
-    fsm->out.pitch_d = clampf(
-        (float)setpoint->pitch_cdeg * 0.01f * FLIGHT_DEG_TO_RAD,
-        -FLIGHT_MAX_MANUAL_TILT_RAD,
-        FLIGHT_MAX_MANUAL_TILT_RAD
-    );
-    fsm->out.yaw_d = (float)setpoint->yaw_cdeg * 0.01f * FLIGHT_DEG_TO_RAD;
-    fsm->out.throttle_us = clampf((float)setpoint->throttle_us, 1000.0f, 2000.0f);
+    (void)input;
+    fsm->out.roll_d = 0.0f;
+    fsm->out.pitch_d = 0.0f;
+    fsm->out.yaw_d = 0.0f;
+    fsm->out.throttle_us = FLIGHT_HOVER_US;
 }
 
 static const FlightStateHandler state_handler_table[FLIGHT_STATE_COUNT] = {

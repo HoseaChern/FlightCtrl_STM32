@@ -72,6 +72,7 @@ static uint32_t imu_read_us;
 static HAL_StatusTypeDef imu_status;
 static FlightFsm flight;
 static Pid pid_roll;
+static float altitude_ref_m;
 static Pid pid_pitch;
 static Pid pid_yaw;
 static MixerOutput mixer_output;
@@ -580,7 +581,7 @@ void App_TaskControl(void const* argument) {
         FlightState previous_state = flight.state;
         FlightFsm_Update(
             &flight,
-            (setpoint_valid != 0U) ? setpoint.cmd : 0U,
+            (setpoint_valid != 0U) ? setpoint.mode : 0U,
             &setpoint,
             setpoint_valid,
             fault,
@@ -589,6 +590,15 @@ void App_TaskControl(void const* argument) {
         );
         if (flight.state != previous_state) {
             state_log_push(flight.state);
+            if (flight.state == FLIGHT_TAKEOFF || flight.state == FLIGHT_HOVER) {
+                UartProtocolPose pose_entry;
+                if (UartProtocol_GetPose(&pose_entry) != 0U) {
+                    altitude_ref_m = -0.01f * (float)pose_entry.z_cm;
+                    if (flight.state == FLIGHT_TAKEOFF) {
+                        altitude_ref_m += 1.0f;
+                    }
+                }
+            }
         }
         if (previous_state == FLIGHT_FAILSAFE && flight.state == FLIGHT_DISARMED) {
             fault_latched = 0U;
@@ -599,13 +609,58 @@ void App_TaskControl(void const* argument) {
         float tau_y = 0.0f;
         float tau_z = 0.0f;
         if (sensor_valid != 0U && fault == 0U && flight_active() != 0U) {
-            float roll_rate_d = angle_rate_setpoint(flight.out.roll_d, attitude.roll);
-            float pitch_rate_d = angle_rate_setpoint(flight.out.pitch_d, attitude.pitch);
-            float yaw_rate_d = angle_rate_setpoint(flight.out.yaw_d, attitude.yaw);
+            float roll_d = flight.out.roll_d;
+            float pitch_d = flight.out.pitch_d;
+            float yaw_d = attitude.yaw;
+            float throttle_us = flight.out.throttle_us;
+
+            UartProtocolPose pose;
+            if (UartProtocol_GetPose(&pose) != 0U) {
+                const float h = -0.01f * (float)pose.z_cm;
+                const float vx = 0.01f * (float)pose.vx_cms;
+                const float vy = 0.01f * (float)pose.vy_cms;
+                const float v_up = -0.01f * (float)pose.vz_cms;
+                float vx_cmd = 0.0f;
+                float vy_cmd = 0.0f;
+                float a_up;
+
+                if (flight.state == FLIGHT_MANUAL) {
+                    vx_cmd = 0.01f * (float)setpoint.vx_cms;
+                    vy_cmd = 0.01f * (float)setpoint.vy_cms;
+                    a_up = 2.0f * (-0.01f * (float)setpoint.vz_cms - v_up);
+                } else if (flight.state == FLIGHT_TAKEOFF || flight.state == FLIGHT_HOVER) {
+                    a_up = 1.5f * (altitude_ref_m - h) - 2.0f * v_up;
+                } else if (flight.state == FLIGHT_LAND) {
+                    a_up = 2.0f * (-0.4f - v_up);
+                    if (h < 0.08f) {
+                        a_up = -9.8f;
+                    }
+                } else {
+                    a_up = -2.0f * v_up;
+                }
+
+                const float a_north = 1.5f * (vx_cmd - vx);
+                const float a_east = 1.5f * (vy_cmd - vy);
+                pitch_d = control_clamp(-a_north / 9.8f, 0.1745f);
+                roll_d = control_clamp(a_east / 9.8f, 0.1745f);
+                throttle_us = 1606.4f + 31.0f * a_up;
+                if (a_up <= -9.0f) {
+                    throttle_us = 1000.0f;
+                }
+                if (throttle_us < 1000.0f) {
+                    throttle_us = 1000.0f;
+                } else if (throttle_us > 2000.0f) {
+                    throttle_us = 2000.0f;
+                }
+            }
+
+            float roll_rate_d = angle_rate_setpoint(roll_d, attitude.roll);
+            float pitch_rate_d = angle_rate_setpoint(pitch_d, attitude.pitch);
+            float yaw_rate_d = angle_rate_setpoint(yaw_d, attitude.yaw);
             tau_x = Pid_Update(&pid_roll, roll_rate_d, imu_data.gx, dt);
             tau_y = Pid_Update(&pid_pitch, pitch_rate_d, imu_data.gy, dt);
             tau_z = Pid_Update(&pid_yaw, yaw_rate_d, imu_data.gz, dt);
-            thrust_d = Mixer_ThrottleToThrust(flight.out.throttle_us);
+            thrust_d = Mixer_ThrottleToThrust(throttle_us);
         } else {
             Pid_Reset(&pid_roll);
             Pid_Reset(&pid_pitch);

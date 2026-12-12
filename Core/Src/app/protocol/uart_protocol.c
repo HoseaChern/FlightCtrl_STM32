@@ -14,6 +14,7 @@
 #define UART_PROTO_ID_TELEMETRY 0x02U
 #define UART_PROTO_ID_SETPOINT 0x03U
 #define UART_PROTO_ID_STATUS 0x04U
+#define UART_PROTO_ID_POSE 0x05U
 
 #define UART_RX_DMA_SIZE 256U
 #define UART_RING_SIZE 1024U
@@ -45,6 +46,7 @@ static RxState rx_state;
 
 static UartProtocolSensor sensor;
 static UartProtocolSetpoint setpoint;
+static UartProtocolPose pose;
 static UartProtocolStats stats;
 static uint8_t last_cnt[4];
 static uint8_t have_last[4];
@@ -84,7 +86,18 @@ static void dispatch_frame(void) {
     uint8_t slot = 3U;
     uint32_t now = xTaskGetTickCount();
 
-    if (id == UART_PROTO_ID_SENSOR) {
+    if (id == UART_PROTO_ID_POSE) {
+        slot = 2U;
+        taskENTER_CRITICAL();
+        pose.x_cm = (int16_t)rd_u16(&frame[5]);
+        pose.y_cm = (int16_t)rd_u16(&frame[7]);
+        pose.z_cm = (int16_t)rd_u16(&frame[9]);
+        pose.vx_cms = (int16_t)rd_u16(&frame[11]);
+        pose.vy_cms = (int16_t)rd_u16(&frame[13]);
+        pose.vz_cms = (int16_t)rd_u16(&frame[15]);
+        pose.tick = now;
+        taskEXIT_CRITICAL();
+    } else if (id == UART_PROTO_ID_SENSOR) {
         slot = 1U;
         taskENTER_CRITICAL();
         sensor.ax = (int16_t)rd_u16(&frame[5]);
@@ -105,16 +118,11 @@ static void dispatch_frame(void) {
         sensor_last_tick = now;
     } else if (id == UART_PROTO_ID_SETPOINT) {
         slot = 3U;
-        uint8_t cmd = frame[13];
-        if (cmd > 9U) {
-            cmd = 0U;
-        }
         taskENTER_CRITICAL();
-        setpoint.roll_cdeg = (int16_t)rd_u16(&frame[5]);
-        setpoint.pitch_cdeg = (int16_t)rd_u16(&frame[7]);
-        setpoint.yaw_cdeg = (int16_t)rd_u16(&frame[9]);
-        setpoint.throttle_us = rd_u16(&frame[11]);
-        setpoint.cmd = cmd;
+        setpoint.vx_cms = (int16_t)rd_u16(&frame[5]);
+        setpoint.vy_cms = (int16_t)rd_u16(&frame[7]);
+        setpoint.vz_cms = (int16_t)rd_u16(&frame[9]);
+        setpoint.mode = frame[11];
         setpoint.tick = now;
         taskEXIT_CRITICAL();
     } else {
@@ -330,6 +338,26 @@ uint8_t UartProtocol_GetSensor(UartProtocolSensor* out) {
     uint32_t tick = sensor.tick;
     taskEXIT_CRITICAL();
     return (tick != 0U) ? 1U : 0U;
+}
+
+uint8_t UartProtocol_GetPose(UartProtocolPose* out) {
+    uint8_t valid;
+    taskENTER_CRITICAL();
+    *out = pose;
+    valid = (uint8_t)(have_last[2] != 0U);
+    taskEXIT_CRITICAL();
+    if (valid == 0U || (xTaskGetTickCount() - pose.tick) >= UART_SIM_TIMEOUT_MS) {
+        return 0U;
+    }
+    return 1U;
+}
+
+uint32_t UartProtocol_GetPoseAgeMs(void) {
+    uint32_t age;
+    taskENTER_CRITICAL();
+    age = xTaskGetTickCount() - pose.tick;
+    taskEXIT_CRITICAL();
+    return age;
 }
 
 uint8_t UartProtocol_GetSetpoint(UartProtocolSetpoint* out) {
