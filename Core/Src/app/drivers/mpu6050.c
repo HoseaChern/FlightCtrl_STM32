@@ -1,5 +1,7 @@
 #include "app/drivers/mpu6050.h"
 
+#include <math.h>
+
 #include "i2c.h"
 #include "main.h"
 
@@ -136,3 +138,15 @@ HAL_StatusTypeDef MPU6050_Read(I2C_HandleTypeDef* hi2c, Mpu6050Data* data) {
 uint8_t MPU6050_GetWhoAmI(void) { return who_am_i; }
 
 float MPU6050_GetGyroBiasZ(void) { return gyro_bias[2]; }
+
+void MPU6050_SetGyroBiasRaw(const int16_t raw[3]) {
+    for (uint32_t i = 0U; i < 3U; i++) {
+        gyro_bias[i] = (float)raw[i];
+    }
+}
+
+void MPU6050_GetGyroBiasRaw(int16_t out[3]) {
+    for (uint32_t i = 0U; i < 3U; i++) {
+        out[i] = (int16_t)lroundf(gyro_bias[i]);
+    }
+}

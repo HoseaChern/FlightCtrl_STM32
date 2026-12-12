@@ -1,117 +1,300 @@
 /**
  * @file app_tasks.c
- * @brief M0 阶段的 FreeRTOS 任务实现.
+ * @brief 应用任务与 M3 基础运行功能.
  *
  * 分层约束:
  * 1. CubeMX 生成区不手工修改, 任务创建与入口挂接全部放在 USER CODE 区.
- * 2. 本文件只依赖 CMSIS-RTOS 与 HAL 接口, 不直接操作寄存器.
- * 3. 任务周期由 FreeRTOS tick 给出, configTICK_RATE_HZ = 1000, 即 1 tick = 1 ms.
- *
- * 任务与优先级:
- * Task_Control  6  5 ms   喂狗, 后续承载姿态控制
- * Task_Comm     5  1 ms   后续承载协议解析
- * Task_Status   3  100 ms LED 心跳
- * Task_Log      2  1 s    栈高水位日志
- * defaultTask   3  -       CubeMX 生成的空转任务, 不承载业务
+ * 2. 周期任务使用 vTaskDelayUntil, 周期不累加执行时间.
+ * 3. 控制周期默认 5 ms, 可在 app_config.h 中改为 10 ms.
  */
 
 #include "app/app_tasks.h"
 
-#include "app/control/attitude.h"
-#include "app/drivers/mpu6050.h"
-#include "app/protocol/uart_protocol.h"
-#include "i2c.h"
-
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
 #include "FreeRTOS.h"
+#include "app/app_config.h"
+#include "app/app_counters.h"
+#include "app/control/attitude.h"
+#include "app/drivers/mpu6050.h"
+#include "app/protocol/uart_protocol.h"
+#include "i2c.h"
 #include "iwdg.h"
 #include "main.h"
+#include "rtc.h"
 #include "task.h"
+#include "tim.h"
 #include "usart.h"
 
-/* 周期常量. 单位 ms, pdMS_TO_TICKS 在编译期换算为 tick 数. */
-#define APP_TASK_CONTROL_PERIOD_MS 5U
-#define APP_TASK_COMM_PERIOD_MS 1U
-#define APP_TASK_STATUS_PERIOD_MS 100U
-#define APP_TASK_STATUS_HALF_TICKS 5U
-#define APP_TASK_LOG_PERIOD_MS 1000U
-
-/* 任务栈深度, 单位为 StackType_t 字 (Cortex-M4 上 1 字 = 4 字节).
- * 数值与 docs/architecture.md 的内存预算表对应. */
 #define APP_STACK_CONTROL_WORDS 512U
 #define APP_STACK_COMM_WORDS 192U
 #define APP_STACK_STATUS_WORDS 128U
 #define APP_STACK_LOG_WORDS 256U
 
-/* 任务句柄只在创建后被日志任务读取, 因此使用文件内静态变量, 不暴露到其他模块.
- * 语法: osThreadId 是 CMSIS-RTOS v1 的句柄类型, 可传给 FreeRTOS 的 TaskHandle_t
- * 接口, 但需要显式转换. */
+#define APP_KEY_COUNT 3U
+#define APP_KEY_DEBOUNCE_SAMPLES 2U
+#define APP_EVENT_QUEUE_SIZE 8U
+#define APP_LOG_LINE 320U
+#define APP_TIME_MAGIC 0x5A5AU
+#define APP_BIAS_MAGIC 0xB1A5U
+
+typedef struct {
+    uint8_t key;
+    uint8_t pressed;
+} AppKeyEvent;
+
 static osThreadId status_handle;
 static osThreadId control_handle;
 static osThreadId comm_handle;
 static osThreadId log_handle;
+
 static Mpu6050Data imu_data;
 static AttitudeEuler attitude;
 static uint32_t imu_read_us;
 static HAL_StatusTypeDef imu_status;
 
-/* osThreadDef 是 CMSIS-RTOS v1 的宏, 在文件作用域展开为一个静态任务定义:
- * 参数依次为 任务名, 入口函数, 优先级, 实例数, 栈深度(字).
- * 该宏必须放在文件作用域, 因为展开结果包含静态对象定义.
- * 优先级使用 osPriority 枚举: Realtime=6, High=5, Normal=3, BelowNormal=2. */
+static volatile uint8_t led_anomaly;
+static uint8_t key_stable[APP_KEY_COUNT];
+static uint8_t key_count[APP_KEY_COUNT];
+static uint8_t calibration_valid;
+static const char* reset_cause = "OTHER";
+static uint32_t imu_error_count;
+
+static AppKeyEvent event_queue[APP_EVENT_QUEUE_SIZE];
+static volatile uint8_t event_head;
+static volatile uint8_t event_tail;
+
 osThreadDef(Task_Control, App_TaskControl, osPriorityRealtime, 0, APP_STACK_CONTROL_WORDS);
 osThreadDef(Task_Comm, App_TaskComm, osPriorityHigh, 0, APP_STACK_COMM_WORDS);
 osThreadDef(Task_Status, App_TaskStatus, osPriorityNormal, 0, APP_STACK_STATUS_WORDS);
 osThreadDef(Task_Log, App_TaskLog, osPriorityBelowNormal, 0, APP_STACK_LOG_WORDS);
 
-/**
- * @brief 读取指定任务的剩余栈, 单位为字.
- * @param handle 任务句柄.
- *
- * 语法说明: uxTaskGetStackHighWaterMark 返回任务运行以来的最小剩余栈.
- * 数值越接近 0 表示栈越紧张; 该接口需要 INCLUDE_uxTaskGetStackHighWaterMark=1,
- * 已在 FreeRTOSConfig.h 的 USER CODE Defines 区启用.
- */
-static unsigned int stack_words(osThreadId handle) {
-    return (unsigned int)uxTaskGetStackHighWaterMark((TaskHandle_t)handle);
+static const uint16_t key_pins[APP_KEY_COUNT] = {SW1_Pin, SW2_Pin, SW3_Pin};
+static GPIO_TypeDef* const key_ports[APP_KEY_COUNT] = {SW1_GPIO_Port, SW2_GPIO_Port, SW3_GPIO_Port};
+static const char* const key_names[APP_KEY_COUNT] = {"SW1", "SW2", "SW3"};
+
+static uint8_t key_pressed(uint32_t index) {
+    return (uint8_t)(HAL_GPIO_ReadPin(key_ports[index], key_pins[index]) == GPIO_PIN_RESET);
 }
 
-/**
- * @brief 创建四个应用任务.
- *
- * 调用时机: MX_FREERTOS_Init() 内, 调度器启动之前. 此时创建的任务处于就绪态,
- * 但尚未运行, 与 CubeMX 创建 defaultTask 的语义一致.
- *
- * configASSERT 在 FreeRTOSConfig.h 中定义为死循环, 用于在堆不足或创建失败时
- * 立即停在现场, 便于调试器定位, 而不是继续运行空句柄.
- */
+static void event_push(uint8_t key, uint8_t pressed) {
+    uint8_t next = (uint8_t)((event_head + 1U) % APP_EVENT_QUEUE_SIZE);
+    if (next == event_tail) {
+        return;
+    }
+    event_queue[event_head].key = key;
+    event_queue[event_head].pressed = pressed;
+    event_head = next;
+}
+
+static uint8_t event_pop(AppKeyEvent* event) {
+    if (event_head == event_tail) {
+        return 0U;
+    }
+    *event = event_queue[event_tail];
+    event_tail = (uint8_t)((event_tail + 1U) % APP_EVENT_QUEUE_SIZE);
+    return 1U;
+}
+
+static void keys_init(void) {
+    event_head = 0U;
+    event_tail = 0U;
+    for (uint32_t i = 0U; i < APP_KEY_COUNT; i++) {
+        key_stable[i] = key_pressed(i);
+        key_count[i] = 0U;
+    }
+}
+
+static void keys_scan(void) {
+    for (uint32_t i = 0U; i < APP_KEY_COUNT; i++) {
+        uint8_t raw = key_pressed(i);
+        if (raw == key_stable[i]) {
+            key_count[i] = 0U;
+            continue;
+        }
+        key_count[i]++;
+        if (key_count[i] < APP_KEY_DEBOUNCE_SAMPLES) {
+            continue;
+        }
+        key_count[i] = 0U;
+        key_stable[i] = raw;
+        event_push((uint8_t)i, raw);
+        if (i == 0U && raw != 0U) {
+            led_anomaly ^= 1U;
+        }
+    }
+}
+
+static void led_update(uint32_t status_ticks) {
+    static uint32_t led_ticks;
+    uint32_t half = (led_anomaly != 0U) ? 5U : 10U;
+    led_ticks += status_ticks;
+    if (led_ticks >= half) {
+        led_ticks = 0U;
+        HAL_GPIO_TogglePin(LED1_GPIO_Port, LED1_Pin);
+    }
+}
+
+static uint8_t status_flags(void) {
+    uint8_t flags = 0U;
+    if (imu_status != HAL_OK) {
+        flags |= 0x08U;
+    }
+    if (led_anomaly != 0U) {
+        flags |= 0x10U;
+    }
+    if (calibration_valid == 0U) {
+        flags |= 0x40U;
+    }
+    return flags;
+}
+
+static uint8_t bcd_to_u8(uint8_t value) {
+    return (uint8_t)(((value >> 4U) * 10U) + (value & 0x0FU));
+}
+
+static void backup_init(void) {
+    __HAL_RCC_PWR_CLK_ENABLE();
+    HAL_PWR_EnableBkUpAccess();
+}
+
+static const char* reset_cause_text(void) {
+    const char* text = "OTHER";
+    if (__HAL_RCC_GET_FLAG(RCC_FLAG_IWDGRST)) {
+        text = "IWDG";
+    } else if (__HAL_RCC_GET_FLAG(RCC_FLAG_SFTRST)) {
+        text = "SW";
+    } else if (__HAL_RCC_GET_FLAG(RCC_FLAG_PORRST)) {
+        text = "POR";
+    } else if (__HAL_RCC_GET_FLAG(RCC_FLAG_PINRST)) {
+        text = "PIN";
+    } else if (__HAL_RCC_GET_FLAG(RCC_FLAG_BORRST)) {
+        text = "BOR";
+    }
+    __HAL_RCC_CLEAR_RESET_FLAGS();
+    return text;
+}
+
+static void time_save(void) {
+    RTC_TimeTypeDef time;
+    RTC_DateTypeDef date;
+    if (HAL_RTC_GetTime(&hrtc, &time, RTC_FORMAT_BCD) != HAL_OK ||
+        HAL_RTC_GetDate(&hrtc, &date, RTC_FORMAT_BCD) != HAL_OK) {
+        return;
+    }
+    RTC->BKP2R = ((uint32_t)time.Hours << 16U) | ((uint32_t)time.Minutes << 8U) | time.Seconds;
+    RTC->BKP3R = ((uint32_t)date.Year << 16U) | ((uint32_t)date.Month << 8U) | date.Date;
+}
+
+static void time_init(void) {
+    if (RTC->BKP1R == APP_TIME_MAGIC) {
+        RTC_TimeTypeDef time = {0};
+        RTC_DateTypeDef date = {0};
+        time.Hours = (uint8_t)(RTC->BKP2R >> 16U);
+        time.Minutes = (uint8_t)(RTC->BKP2R >> 8U);
+        time.Seconds = (uint8_t)(RTC->BKP2R & 0xFFU);
+        time.DayLightSaving = RTC_DAYLIGHTSAVING_NONE;
+        time.StoreOperation = RTC_STOREOPERATION_RESET;
+        date.Year = (uint8_t)(RTC->BKP3R >> 16U);
+        date.Month = (uint8_t)(RTC->BKP3R >> 8U);
+        date.Date = (uint8_t)(RTC->BKP3R & 0xFFU);
+        date.WeekDay = RTC_WEEKDAY_MONDAY;
+        (void)HAL_RTC_SetTime(&hrtc, &time, RTC_FORMAT_BCD);
+        (void)HAL_RTC_SetDate(&hrtc, &date, RTC_FORMAT_BCD);
+    } else {
+        RTC->BKP1R = APP_TIME_MAGIC;
+    }
+    time_save();
+}
+
+static void bias_init(void) {
+    if (imu_status != HAL_OK) {
+        calibration_valid = 0U;
+        return;
+    }
+    int16_t raw[3];
+    if (RTC->BKP6R == APP_BIAS_MAGIC) {
+        raw[0] = (int16_t)(RTC->BKP4R & 0xFFFFU);
+        raw[1] = (int16_t)(RTC->BKP4R >> 16U);
+        raw[2] = (int16_t)(RTC->BKP5R & 0xFFFFU);
+        MPU6050_SetGyroBiasRaw(raw);
+    } else {
+        MPU6050_GetGyroBiasRaw(raw);
+        RTC->BKP4R = (uint32_t)(uint16_t)raw[0] | ((uint32_t)(uint16_t)raw[1] << 16U);
+        RTC->BKP5R = (uint32_t)(uint16_t)raw[2];
+        RTC->BKP6R = APP_BIAS_MAGIC;
+    }
+    calibration_valid = 1U;
+}
+
+static void timestamp(char* out, size_t length) {
+    RTC_TimeTypeDef time;
+    RTC_DateTypeDef date;
+    if (HAL_RTC_GetTime(&hrtc, &time, RTC_FORMAT_BCD) != HAL_OK ||
+        HAL_RTC_GetDate(&hrtc, &date, RTC_FORMAT_BCD) != HAL_OK) {
+        (
+            void
+        )snprintf(out, length, "t=%lus", (unsigned long)(xTaskGetTickCount() / configTICK_RATE_HZ));
+        return;
+    }
+    uint16_t ms = (uint16_t)(((255U - time.SubSeconds) * 1000U) / 256U);
+    if (ms >= 1000U) {
+        ms = 999U;
+    }
+    (void)snprintf(
+        out,
+        length,
+        "20%02u-%02u-%02u %02u:%02u:%02u.%03u",
+        bcd_to_u8(date.Year),
+        bcd_to_u8(date.Month),
+        bcd_to_u8(date.Date),
+        bcd_to_u8(time.Hours),
+        bcd_to_u8(time.Minutes),
+        bcd_to_u8(time.Seconds),
+        (unsigned)ms
+    );
+}
+
+static void log_line(const char* line, int length) {
+    if (length <= 0) {
+        return;
+    }
+    if (length >= (int)APP_LOG_LINE) {
+        length = (int)APP_LOG_LINE - 1;
+    }
+    (void)HAL_UART_Transmit(&huart1, (uint8_t*)line, (uint16_t)length, 100U);
+}
+
+static void pwm_idle_init(void) {
+    __HAL_TIM_SET_COMPARE(&htim4, TIM_CHANNEL_1, 500U);
+    __HAL_TIM_SET_COMPARE(&htim4, TIM_CHANNEL_2, 500U);
+    __HAL_TIM_SET_COMPARE(&htim4, TIM_CHANNEL_3, 500U);
+    __HAL_TIM_SET_COMPARE(&htim4, TIM_CHANNEL_4, 500U);
+    if (HAL_TIM_PWM_Start(&htim4, TIM_CHANNEL_1) != HAL_OK ||
+        HAL_TIM_PWM_Start(&htim4, TIM_CHANNEL_2) != HAL_OK ||
+        HAL_TIM_PWM_Start(&htim4, TIM_CHANNEL_3) != HAL_OK ||
+        HAL_TIM_PWM_Start(&htim4, TIM_CHANNEL_4) != HAL_OK) {
+        led_anomaly = 1U;
+    }
+}
+
 void App_TasksInit(void) {
+    backup_init();
+    reset_cause = reset_cause_text();
+    AppCounters_Init();
     UartProtocol_Init();
     Attitude_Init();
+    keys_init();
+    pwm_idle_init();
     imu_status = MPU6050_Init(&hi2c1);
-    static char boot_msg[64];
-    int boot_len = snprintf(
-        boot_msg,
-        sizeof(boot_msg),
-        "[M2] init bz=%.1f\r\n",
-        (double)MPU6050_GetGyroBiasZ()
-    );
-    HAL_UART_Transmit(&huart1, (uint8_t*)boot_msg, (uint16_t)boot_len, 100U);
-    static char imu_msg[40];
-    int imu_len = snprintf(
-        imu_msg,
-        sizeof(imu_msg),
-        "[M2] imu=%d who=0x%02X\r\n",
-        (int)imu_status,
-        MPU6050_GetWhoAmI()
-    );
-    if (imu_len > 0) {
-        HAL_UART_Transmit(&huart1, (uint8_t*)imu_msg, (uint16_t)imu_len, 100U);
+    bias_init();
+    time_init();
+    if (imu_status != HAL_OK) {
+        led_anomaly = 1U;
     }
 
-    /* osThreadCreate 的第二个参数是任务参数; M0 不使用, 传 NULL. */
     control_handle = osThreadCreate(osThread(Task_Control), NULL);
     comm_handle = osThreadCreate(osThread(Task_Comm), NULL);
     status_handle = osThreadCreate(osThread(Task_Status), NULL);
@@ -123,119 +306,148 @@ void App_TasksInit(void) {
     configASSERT(log_handle != NULL);
 }
 
-/**
- * @brief Task_Control: 5 ms 周期任务.
- *
- * M0 阶段只做两件事:
- * 1. 刷新 IWDG. MX_IWDG_Init() 在调度器启动前已启动看门狗, 超时 1 s;
- *    若无人刷新, 系统会每 1 s 复位一次.
- * 2. 用 vTaskDelay 让出 CPU. vTaskDelay 的参数是 tick 数, 当前 5 tick = 5 ms.
- *
- * 限制: vTaskDelay 是相对延时, 任务执行时间会累加到周期上. M0 只验证调度,
- * 进入控制环前改为 vTaskDelayUntil, 并在 CubeMX 中启用 INCLUDE_vTaskDelayUntil.
- */
 void App_TaskControl(void const* argument) {
     (void)argument;
+    TickType_t last_wake = xTaskGetTickCount();
 
     for (;;) {
         HAL_IWDG_Refresh(&hiwdg);
         if (MPU6050_Read(&hi2c1, &imu_data) == HAL_OK) {
             const float accel[3] = {imu_data.ax, imu_data.ay, imu_data.az};
             const float gyro[3] = {imu_data.gx, imu_data.gy, imu_data.gz};
-            Attitude_Update(accel, gyro, (float)APP_TASK_CONTROL_PERIOD_MS / 1000.0f);
+            Attitude_Update(accel, gyro, (float)APP_CONTROL_PERIOD_MS / 1000.0f);
             attitude = Attitude_GetEuler();
             imu_read_us = imu_data.read_us;
+            imu_status = HAL_OK;
+        } else {
+            imu_status = HAL_ERROR;
+            imu_error_count++;
         }
-        UartProtocol_SendTelemetry();
-        vTaskDelay(pdMS_TO_TICKS(APP_TASK_CONTROL_PERIOD_MS));
+        UartProtocol_SendTelemetry(status_flags());
+        AppCounters_Increment(APP_COUNTER_FAST);
+        vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(APP_CONTROL_PERIOD_MS));
     }
 }
 
-/**
- * @brief Task_Comm: 1 ms 周期任务.
- *
- * M0 阶段为空转, 用于验证 1 ms 任务能与 5 ms/100 ms/1 s 任务共存.
- * M1 将在这里排空 USART6 DMA 环形缓冲并运行协议状态机.
- */
 void App_TaskComm(void const* argument) {
     (void)argument;
+    TickType_t last_wake = xTaskGetTickCount();
 
     for (;;) {
         UartProtocol_Process();
-        vTaskDelay(pdMS_TO_TICKS(APP_TASK_COMM_PERIOD_MS));
+        UartProtocol_ProcessTx();
+        vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(APP_COMM_PERIOD_MS));
     }
 }
 
-/**
- * @brief Task_Status: 100 ms 周期任务.
- *
- * LED1 接 PE13, 低电平点亮. 每 5 个 100 ms 周期翻转一次, 即半周期 500 ms,
- * 对应 1 Hz 方波. 计数初值为 0, 第一次翻转发生在第 5 次循环.
- */
 void App_TaskStatus(void const* argument) {
     (void)argument;
-    uint32_t half_ticks = 0U;
+    TickType_t last_wake = xTaskGetTickCount();
+    uint32_t slow_divider = 0U;
 
     for (;;) {
-        if (++half_ticks >= APP_TASK_STATUS_HALF_TICKS) {
-            half_ticks = 0U;
-            HAL_GPIO_TogglePin(LED1_GPIO_Port, LED1_Pin);
+        keys_scan();
+        led_update(1U);
+        slow_divider++;
+        if (slow_divider >= APP_SLOW_DIVIDER) {
+            slow_divider = 0U;
+            AppCounters_Increment(APP_COUNTER_SLOW);
+            UartProtocol_SendStatus(0U, status_flags());
         }
-        vTaskDelay(pdMS_TO_TICKS(APP_TASK_STATUS_PERIOD_MS));
+        vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(APP_STATUS_PERIOD_MS));
     }
 }
 
-/**
- * @brief Task_Log: 1 s 周期任务, 输出各任务剩余栈.
- *
- * 格式说明:
- * - %lu 对应 unsigned long, 这里用于秒计数.
- * - %u 对应 unsigned int, 这里用于栈字数和分配值.
- * - \r\n 兼容串口终端与 PlatformIO monitor.
- *
- * 缓冲区使用 static, 避免在任务栈上再分配 128 字节; snprintf 的返回值是
- * 理论写入长度, 若大于缓冲区则实际发生截断, 发送长度必须钳位到 sizeof(line)-1.
- *
- * HAL_UART_Transmit 是阻塞发送, 115200 bps 下 80 字节约 7 ms. 该任务优先级最低,
- * 阻塞只影响自身, 不影响 Control/Comm/Status.
- */
 void App_TaskLog(void const* argument) {
     (void)argument;
-    static char line[128];
+    TickType_t last_wake = xTaskGetTickCount();
+    static char line[APP_LOG_LINE];
+    uint8_t booted = 0U;
+    uint32_t summary_divider = 0U;
 
     for (;;) {
-        int length = snprintf(
-            line,
-            sizeof(line),
-            "[M2] t=%lus imu=%d who=0x%02X r=%ld p=%ld y=%ld us=%lu\r\n",
-            (unsigned long)(xTaskGetTickCount() / configTICK_RATE_HZ),
-            (int)imu_status,
-            MPU6050_GetWhoAmI(),
-            (long)(attitude.roll * 57295.7795f),
-            (long)(attitude.pitch * 57295.7795f),
-            (long)(attitude.yaw * 57295.7795f),
-            (unsigned long)imu_read_us
-        );
-        if (length > 0) {
-            if (length >= (int)sizeof(line)) {
-                length = (int)sizeof(line) - 1;
-            }
-            HAL_UART_Transmit(&huart1, (uint8_t*)line, (uint16_t)length, 100U);
+        char time_text[32];
+        timestamp(time_text, sizeof(time_text));
+
+        if (booted == 0U) {
+            int length = snprintf(
+                line,
+                sizeof(line),
+                "[BOOT] %s rst=%s fw=%s proto=%u imu=%d cal=%u enter main loop\r\n",
+                time_text,
+                reset_cause,
+                APP_FIRMWARE_VERSION,
+                APP_PROTOCOL_VERSION,
+                (int)imu_status,
+                calibration_valid
+            );
+            log_line(line, length);
+            booted = 1U;
         }
-        vTaskDelay(pdMS_TO_TICKS(APP_TASK_LOG_PERIOD_MS));
+
+        AppKeyEvent event;
+        while (event_pop(&event) != 0U) {
+            int length = snprintf(
+                line,
+                sizeof(line),
+                "[KEY] %s %s %s\r\n",
+                time_text,
+                key_names[event.key],
+                event.pressed != 0U ? "press" : "release"
+            );
+            log_line(line, length);
+        }
+
+        AppCounters_Increment(APP_COUNTER_SECOND);
+        summary_divider++;
+        if (summary_divider >= APP_SUMMARY_DIVIDER) {
+            summary_divider = 0U;
+            uint16_t counters[APP_COUNTER_COUNT];
+            AppCounters_Snapshot(counters);
+            UartProtocolStats stats = UartProtocol_GetStats();
+            long ax_mg = (long)lroundf(imu_data.ax * 1000.0f / 9.80665f);
+            long ay_mg = (long)lroundf(imu_data.ay * 1000.0f / 9.80665f);
+            long az_mg = (long)lroundf(imu_data.az * 1000.0f / 9.80665f);
+            long gx_mdps = (long)lroundf(imu_data.gx * 57295.7795f);
+            long gy_mdps = (long)lroundf(imu_data.gy * 57295.7795f);
+            long gz_mdps = (long)lroundf(imu_data.gz * 57295.7795f);
+            int length = snprintf(
+                line,
+                sizeof(line),
+                "[STAT] %s fast=%u slow=%u sec=%u tx=%u rx=%u "
+                "chk=%lu lost=%lu ovf=%lu drop=%lu ierr=%lu "
+                "ax=%ld ay=%ld az=%ld gx=%ld gy=%ld gz=%ld "
+                "r=%ld p=%ld y=%ld us=%lu\r\n",
+                time_text,
+                counters[APP_COUNTER_FAST],
+                counters[APP_COUNTER_SLOW],
+                counters[APP_COUNTER_SECOND],
+                counters[APP_COUNTER_TX],
+                counters[APP_COUNTER_RX],
+                (unsigned long)stats.checksum_error,
+                (unsigned long)stats.lost,
+                (unsigned long)stats.overflow,
+                (unsigned long)stats.tx_drop,
+                (unsigned long)imu_error_count,
+                ax_mg,
+                ay_mg,
+                az_mg,
+                gx_mdps,
+                gy_mdps,
+                gz_mdps,
+                (long)(attitude.roll * 57295.7795f),
+                (long)(attitude.pitch * 57295.7795f),
+                (long)(attitude.yaw * 57295.7795f),
+                (unsigned long)imu_read_us
+            );
+            log_line(line, length);
+        }
+
+        time_save();
+        vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(APP_LOG_PERIOD_MS));
     }
 }
 
-/**
- * @brief FreeRTOS 栈溢出钩子.
- * @param task 发生溢出的任务句柄.
- * @param task_name 任务名.
- *
- * configCHECK_FOR_STACK_OVERFLOW=2 时, 内核在任务切换时检查栈填充标记.
- * 该钩子运行在调度器上下文, 不能调用会阻塞的 FreeRTOS API, 因此只使用
- * HAL 阻塞串口发送, 然后关闭中断并停在死循环. IWDG 会在 1 s 后复位系统,
- * 复位现场由调试器或重启计数保留.
- */
 void vApplicationStackOverflowHook(TaskHandle_t task, char* task_name) {
     (void)task;
     static const char prefix[] = "\r\n[FATAL] stack overflow: ";

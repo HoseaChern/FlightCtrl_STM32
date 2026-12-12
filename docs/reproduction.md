@@ -129,7 +129,7 @@ python3 tools/serial_capture.py --port "$DEV_LOG" --baud "$BAUD_LOG" --seconds 6
 配置:
 
 1. `Task_Status` 周期改为 50 ms, 慢循环每 2 次执行 1 次.
-2. SW1 (PE10) 改为 EXTI10, 与 SW2 共用 `EXTI15_10_IRQn`; SW3 保持普通输入.
+2. SW1/SW3 由 50 ms 扫描; SW2 保持 EXTI11, 在 M5 用于停止喂狗.
 3. RTC 时间由备份寄存器标记, 首次上电设置, 后续复位保留.
 4. USART6 发送改为 4 帧队列, `0x02` 与 `0x04` 共用 DMA 出口.
 5. `tools/protocol_check.py` 增加 `0x04` 解析与计数核对.

@@ -11,6 +11,7 @@ HEAD1 = 0xAA
 HEAD2 = 0x55
 ID_TELEMETRY = 0x02
 ID_SETPOINT = 0x03
+ID_STATUS = 0x04
 
 
 def build_frame(msg_id: int, count: int, payload: bytes) -> bytes:
@@ -86,6 +87,7 @@ def main() -> int:
     ser.close()
 
     telemetry = [frame for frame in parser.frames if frame[0] == ID_TELEMETRY]
+    status = [frame for frame in parser.frames if frame[0] == ID_STATUS]
     times = [frame[3] for frame in telemetry]
     counts = [frame[1] for frame in telemetry]
     lost = 0
@@ -112,11 +114,26 @@ def main() -> int:
         print("interval_ms_max=nan")
         print("interval_ms_stdev=nan")
 
+    status_times = [frame[3] for frame in status]
+    if len(status_times) > 1:
+        status_intervals = [
+            (b - a) * 1000.0 for a, b in itertools.pairwise(status_times)
+        ]
+        print(f"status_received={len(status)}")
+        print(f"status_interval_ms_mean={statistics.mean(status_intervals):.3f}")
+        print(f"status_interval_ms_stdev={statistics.pstdev(status_intervals):.3f}")
+    else:
+        status_intervals = []
+        print(f"status_received={len(status)}")
+        print("status_interval_ms_mean=nan")
+        print("status_interval_ms_stdev=nan")
+
     ok = (
         received > 0
         and parser.checksum_errors == 0
         and loss_rate < 0.001
         and 4.5 <= statistics.mean(intervals) <= 5.5
+        and (not status_intervals or 90.0 <= statistics.mean(status_intervals) <= 110.0)
     )
     return 0 if ok else 1
 

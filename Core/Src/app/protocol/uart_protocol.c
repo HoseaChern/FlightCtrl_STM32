@@ -2,7 +2,10 @@
 
 #include <string.h>
 
+#include "FreeRTOS.h"
+#include "app/app_counters.h"
 #include "main.h"
+#include "task.h"
 #include "usart.h"
 
 #define UART_PROTO_HEAD1 0xAAU
@@ -10,10 +13,13 @@
 #define UART_PROTO_ID_SENSOR 0x01U
 #define UART_PROTO_ID_TELEMETRY 0x02U
 #define UART_PROTO_ID_SETPOINT 0x03U
+#define UART_PROTO_ID_STATUS 0x04U
 
 #define UART_RX_DMA_SIZE 256U
 #define UART_RING_SIZE 1024U
 #define UART_RING_MASK (UART_RING_SIZE - 1U)
+#define UART_TX_QUEUE_SIZE 4U
+#define UART_TX_QUEUE_MASK (UART_TX_QUEUE_SIZE - 1U)
 
 typedef enum { RX_HEAD1 = 0, RX_HEAD2, RX_LEN, RX_BODY, RX_CHECKSUM } RxState;
 
@@ -21,6 +27,10 @@ static DMA_HandleTypeDef hdma_usart6_rx;
 static DMA_HandleTypeDef hdma_usart6_tx;
 static uint8_t rx_dma_buf[UART_RX_DMA_SIZE];
 static uint8_t tx_dma_buf[UART_PROTO_FRAME_LEN];
+static uint8_t tx_queue[UART_TX_QUEUE_SIZE][UART_PROTO_FRAME_LEN];
+static volatile uint8_t tx_head;
+static volatile uint8_t tx_tail;
+static volatile uint8_t tx_busy;
 static uint16_t rx_old_pos;
 
 static uint8_t ring_buf[UART_RING_SIZE];
@@ -37,6 +47,7 @@ static UartProtocolStats stats;
 static uint8_t last_cnt[4];
 static uint8_t have_last[4];
 static uint8_t tx_cnt;
+static uint8_t status_cnt;
 
 static uint16_t rd_u16(const uint8_t* p) {
     return (uint16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8));
@@ -82,6 +93,10 @@ static void dispatch_frame(void) {
         setpoint.pitch_cdeg = (int16_t)rd_u16(&frame[7]);
         setpoint.yaw_cdeg = (int16_t)rd_u16(&frame[9]);
         setpoint.throttle_us = rd_u16(&frame[11]);
+        setpoint.cmd = frame[13];
+        if (setpoint.cmd > 5U) {
+            setpoint.cmd = 0U;
+        }
     } else {
         return;
     }
@@ -93,6 +108,7 @@ static void dispatch_frame(void) {
     have_last[slot] = 1U;
     stats.last_cnt = cnt;
     stats.valid++;
+    AppCounters_Increment(APP_COUNTER_RX);
 }
 
 static void rx_byte(uint8_t byte) {
@@ -184,6 +200,11 @@ void UartProtocol_Init(void) {
     HAL_NVIC_SetPriority(DMA2_Stream6_IRQn, 5, 0);
     HAL_NVIC_EnableIRQ(DMA2_Stream6_IRQn);
 
+    tx_head = 0U;
+    tx_tail = 0U;
+    tx_busy = 0U;
+    tx_cnt = 0U;
+    status_cnt = 0U;
     rx_old_pos = 0U;
     if (HAL_UARTEx_ReceiveToIdle_DMA(&huart6, rx_dma_buf, UART_RX_DMA_SIZE) != HAL_OK) {
         Error_Handler();
@@ -198,30 +219,87 @@ void UartProtocol_Process(void) {
     }
 }
 
-void UartProtocol_SendTelemetry(void) {
-    if (huart6.gState != HAL_UART_STATE_READY) {
+static void tx_finalize(uint8_t frame[UART_PROTO_FRAME_LEN]) {
+    frame[UART_PROTO_FRAME_LEN - 1U] = 0U;
+    for (uint16_t i = 0U; i < (UART_PROTO_FRAME_LEN - 1U); i++) {
+        frame[UART_PROTO_FRAME_LEN - 1U] ^= frame[i];
+    }
+}
+
+static void tx_enqueue(const uint8_t frame[UART_PROTO_FRAME_LEN]) {
+    taskENTER_CRITICAL();
+    uint8_t next = (uint8_t)((tx_head + 1U) & UART_TX_QUEUE_MASK);
+    if (next == tx_tail) {
+        stats.tx_drop++;
+        taskEXIT_CRITICAL();
+        return;
+    }
+    memcpy(tx_queue[tx_head], frame, UART_PROTO_FRAME_LEN);
+    tx_head = next;
+    AppCounters_Increment(APP_COUNTER_TX);
+    taskEXIT_CRITICAL();
+}
+
+void UartProtocol_ProcessTx(void) {
+    if (tx_busy != 0U || huart6.gState != HAL_UART_STATE_READY) {
         return;
     }
 
-    tx_dma_buf[0] = UART_PROTO_HEAD1;
-    tx_dma_buf[1] = UART_PROTO_HEAD2;
-    tx_dma_buf[2] = UART_PROTO_FRAME_LEN;
-    tx_dma_buf[3] = UART_PROTO_ID_TELEMETRY;
-    tx_dma_buf[4] = tx_cnt++;
-    wr_u16(&tx_dma_buf[5], 1000U);
-    wr_u16(&tx_dma_buf[7], 1000U);
-    wr_u16(&tx_dma_buf[9], 1000U);
-    wr_u16(&tx_dma_buf[11], 1000U);
-    tx_dma_buf[13] = 0U;
-    tx_dma_buf[14] = 0U;
-    wr_u16(&tx_dma_buf[15], stats.last_cnt);
-    wr_u16(&tx_dma_buf[17], 0U);
-    tx_dma_buf[19] = 0U;
-    for (uint16_t i = 0U; i < (UART_PROTO_FRAME_LEN - 1U); i++) {
-        tx_dma_buf[19] ^= tx_dma_buf[i];
+    taskENTER_CRITICAL();
+    if (tx_head == tx_tail) {
+        taskEXIT_CRITICAL();
+        return;
     }
+    memcpy(tx_dma_buf, tx_queue[tx_tail], UART_PROTO_FRAME_LEN);
+    tx_tail = (uint8_t)((tx_tail + 1U) & UART_TX_QUEUE_MASK);
+    tx_busy = 1U;
+    taskEXIT_CRITICAL();
 
-    (void)HAL_UART_Transmit_DMA(&huart6, tx_dma_buf, UART_PROTO_FRAME_LEN);
+    if (HAL_UART_Transmit_DMA(&huart6, tx_dma_buf, UART_PROTO_FRAME_LEN) != HAL_OK) {
+        tx_busy = 0U;
+        stats.tx_drop++;
+    }
+}
+
+void UartProtocol_SendTelemetry(uint8_t flags) {
+    uint8_t frame[UART_PROTO_FRAME_LEN];
+    frame[0] = UART_PROTO_HEAD1;
+    frame[1] = UART_PROTO_HEAD2;
+    frame[2] = UART_PROTO_FRAME_LEN;
+    frame[3] = UART_PROTO_ID_TELEMETRY;
+    frame[4] = tx_cnt++;
+    wr_u16(&frame[5], 1000U);
+    wr_u16(&frame[7], 1000U);
+    wr_u16(&frame[9], 1000U);
+    wr_u16(&frame[11], 1000U);
+    frame[13] = 0U;
+    frame[14] = flags;
+    wr_u16(&frame[15], stats.last_cnt);
+    wr_u16(&frame[17], 0U);
+    tx_finalize(frame);
+    tx_enqueue(frame);
+}
+
+void UartProtocol_SendStatus(uint8_t state, uint8_t flags) {
+    uint16_t counters[APP_COUNTER_COUNT];
+    AppCounters_Snapshot(counters);
+
+    uint8_t frame[UART_PROTO_FRAME_LEN];
+    frame[0] = UART_PROTO_HEAD1;
+    frame[1] = UART_PROTO_HEAD2;
+    frame[2] = UART_PROTO_FRAME_LEN;
+    frame[3] = UART_PROTO_ID_STATUS;
+    frame[4] = status_cnt++;
+    wr_u16(&frame[5], counters[APP_COUNTER_FAST]);
+    wr_u16(&frame[7], counters[APP_COUNTER_SLOW]);
+    wr_u16(&frame[9], counters[APP_COUNTER_SECOND]);
+    wr_u16(&frame[11], counters[APP_COUNTER_TX]);
+    wr_u16(&frame[13], counters[APP_COUNTER_RX]);
+    frame[15] = state;
+    frame[16] = flags;
+    wr_u16(&frame[17], 0U);
+    tx_finalize(frame);
+    tx_enqueue(frame);
 }
 
 void UartProtocol_GetSensor(UartProtocolSensor* out) { *out = sensor; }
@@ -249,8 +327,15 @@ void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef* huart, uint16_t Size) {
     rx_old_pos = pos;
 }
 
+void HAL_UART_TxCpltCallback(UART_HandleTypeDef* huart) {
+    if (huart->Instance == USART6) {
+        tx_busy = 0U;
+    }
+}
+
 void HAL_UART_ErrorCallback(UART_HandleTypeDef* huart) {
     if (huart->Instance == USART6) {
+        tx_busy = 0U;
         rx_old_pos = 0U;
         (void)HAL_UARTEx_ReceiveToIdle_DMA(&huart6, rx_dma_buf, UART_RX_DMA_SIZE);
     }

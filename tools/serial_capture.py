@@ -1,4 +1,4 @@
-"""Capture raw bytes from a serial port for a fixed duration."""
+"""Capture line-oriented ASCII output from a serial port for a fixed duration."""
 
 import argparse
 import time
@@ -15,11 +15,12 @@ def main() -> int:
     args = parser.parse_args()
 
     ser = serial.Serial(args.port, args.baud, timeout=0.2)
+    ser.reset_input_buffer()
     deadline = time.monotonic() + args.seconds
     try:
         with open(args.out, "wb") as f:
             while time.monotonic() < deadline:
-                data = ser.read(ser.in_waiting or 1)
+                data = ser.readline()
                 if data:
                     f.write(data)
                     f.flush()

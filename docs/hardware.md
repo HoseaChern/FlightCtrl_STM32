@@ -23,7 +23,7 @@
 | LED2 | PE14 | GPIO_Output | 低电平点亮, 1 kΩ 到 3.3 V | 初始高电平为灭 |
 | LED3 | PE15 | GPIO_Output | 低电平点亮, 1 kΩ 到 3.3 V | 初始高电平为灭 |
 
-SW1 用于异常显示. 计划在 M3 前将 PE10 从普通输入改为 EXTI10, 与 SW2 的 EXTI11 共用 `EXTI15_10_IRQn`; 当前 `.ioc` 仍为普通输入, 改配时同步更新本表.
+SW1 用于异常显示, 由 `Task_Status` 每 50 ms 扫描; SW2 使用 EXTI11, 用于停止喂狗; SW3 由 50 ms 扫描. 当前 `.ioc` 与实现一致.
 
 ## 2. 接线约束
 
