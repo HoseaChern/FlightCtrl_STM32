@@ -43,6 +43,14 @@
 typedef struct {
     uint8_t key;
     uint8_t pressed;
+    uint8_t valid;
+    uint8_t hour;
+    uint8_t minute;
+    uint8_t second;
+    uint8_t year;
+    uint8_t month;
+    uint8_t date;
+    uint16_t ms;
 } AppKeyEvent;
 
 static osThreadId status_handle;
@@ -80,6 +88,25 @@ static uint8_t key_pressed(uint32_t index) {
     return (uint8_t)(HAL_GPIO_ReadPin(key_ports[index], key_pins[index]) == GPIO_PIN_RESET);
 }
 
+static void event_stamp(AppKeyEvent* event) {
+    RTC_TimeTypeDef time = {0};
+    RTC_DateTypeDef date = {0};
+    event->valid = 0U;
+    if (HAL_RTC_GetTime(&hrtc, &time, RTC_FORMAT_BCD) != HAL_OK ||
+        HAL_RTC_GetDate(&hrtc, &date, RTC_FORMAT_BCD) != HAL_OK) {
+        return;
+    }
+    uint16_t ms = (uint16_t)(((255U - time.SubSeconds) * 1000U) / 256U);
+    event->ms = (ms >= 1000U) ? 999U : ms;
+    event->hour = time.Hours;
+    event->minute = time.Minutes;
+    event->second = time.Seconds;
+    event->year = date.Year;
+    event->month = date.Month;
+    event->date = date.Date;
+    event->valid = 1U;
+}
+
 static void event_push(uint8_t key, uint8_t pressed) {
     uint8_t next = (uint8_t)((event_head + 1U) % APP_EVENT_QUEUE_SIZE);
     if (next == event_tail) {
@@ -87,6 +114,7 @@ static void event_push(uint8_t key, uint8_t pressed) {
     }
     event_queue[event_head].key = key;
     event_queue[event_head].pressed = pressed;
+    event_stamp(&event_queue[event_head]);
     event_head = next;
 }
 
@@ -412,14 +440,32 @@ void App_TaskLog(void const* argument) {
 
         AppKeyEvent event;
         while (event_pop(&event) != 0U) {
-            int length = snprintf(
-                line,
-                sizeof(line),
-                "[KEY] %s %s %s\r\n",
-                time_text,
-                key_names[event.key],
-                event.pressed != 0U ? "press" : "release"
-            );
+            int length;
+            if (event.valid != 0U) {
+                length = snprintf(
+                    line,
+                    sizeof(line),
+                    "[KEY] 20%02u-%02u-%02u %02u:%02u:%02u.%03u %s %s\r\n",
+                    bcd_to_u8(event.year),
+                    bcd_to_u8(event.month),
+                    bcd_to_u8(event.date),
+                    bcd_to_u8(event.hour),
+                    bcd_to_u8(event.minute),
+                    bcd_to_u8(event.second),
+                    (unsigned)event.ms,
+                    key_names[event.key],
+                    event.pressed != 0U ? "press" : "release"
+                );
+            } else {
+                length = snprintf(
+                    line,
+                    sizeof(line),
+                    "[KEY] t=%lus %s %s\r\n",
+                    (unsigned long)(xTaskGetTickCount() / configTICK_RATE_HZ),
+                    key_names[event.key],
+                    event.pressed != 0U ? "press" : "release"
+                );
+            }
             log_line(line, length);
         }
 

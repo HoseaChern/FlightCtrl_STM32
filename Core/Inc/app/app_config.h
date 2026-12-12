@@ -12,7 +12,7 @@
 #define APP_SUMMARY_DIVIDER 5U
 
 /* 版本号, 用于启动横幅与 5 s 汇总. */
-#define APP_FIRMWARE_VERSION "0.3.0"
+#define APP_FIRMWARE_VERSION "0.3.3"
 #define APP_PROTOCOL_VERSION 1U
 
 #endif
