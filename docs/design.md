@@ -303,7 +303,11 @@ v_{n,d}=\frac{\mathrm{dir}_n}{\lVert \mathrm{dir}\rVert}\mathrm{speed},\qquad
 v_{e,d}=\frac{\mathrm{dir}_e}{\lVert \mathrm{dir}\rVert}\mathrm{speed}
 $$
 
-斜向按键的合速度仍等于 `speed`.
+斜向按键的合速度仍等于 `speed`. 垂直方向同样分离:
+
+$$
+v_{z,d}=\mathrm{dir}_{up}\cdot\mathrm{speed}_v
+$$
 
 ### 8.1 姿态环
 

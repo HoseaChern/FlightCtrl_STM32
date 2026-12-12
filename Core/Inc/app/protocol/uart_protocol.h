@@ -19,7 +19,8 @@ typedef struct {
     int8_t dir_north;
     int8_t dir_east;
     uint16_t speed_cms;
-    int16_t vz_cms;
+    int8_t dir_up;
+    uint16_t speed_v_cms;
     uint8_t mode;
     uint32_t tick;
 } UartProtocolSetpoint;

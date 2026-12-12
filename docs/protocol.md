@@ -69,15 +69,16 @@ $$
 | 0 | 1 | dir_north | int8 | 北向方向, -1/0/1 |
 | 1 | 1 | dir_east | int8 | 东向方向, -1/0/1 |
 | 2 | 2 | speed | uint16 | 水平速度幅值, cm/s; 斜向按方向模归一化 |
-| 4 | 2 | vz | int16 | 垂直速度, cm/s, 向下为正 |
-| 6 | 1 | mode | uint8 | 抽象模式 |
-| 7 | 7 | reserved | uint8[7] | 置 0 |
+| 4 | 1 | dir_up | int8 | 垂直方向, +1 上升, -1 下降 |
+| 5 | 2 | speed_v | uint16 | 垂直速度幅值, cm/s |
+| 7 | 1 | mode | uint8 | 抽象模式 |
+| 8 | 6 | reserved | uint8[6] | 置 0 |
 
 `mode` 取值:
 
 | 值 | 模式 | 行为 |
 | --- | --- | --- |
-| 0 | VELOCITY | 按 `dir` 与 `speed` 跟踪水平速度, 并跟踪 `vz` |
+| 0 | VELOCITY | 按 `dir`/`speed` 跟踪水平速度, 按 `dir_up`/`speed_v` 跟踪垂直速度 |
 | 1 | TAKEOFF | 水平速度归零, 垂直速度闭环爬升 |
 | 2 | HOVER | 水平速度归零, 高度保持 |
 | 3 | LAND | 水平速度归零, 垂直速度闭环下降到地面 |

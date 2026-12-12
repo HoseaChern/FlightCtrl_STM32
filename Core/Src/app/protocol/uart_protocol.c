@@ -122,8 +122,9 @@ static void dispatch_frame(void) {
         setpoint.dir_north = (int8_t)frame[5];
         setpoint.dir_east = (int8_t)frame[6];
         setpoint.speed_cms = rd_u16(&frame[7]);
-        setpoint.vz_cms = (int16_t)rd_u16(&frame[9]);
-        setpoint.mode = frame[11];
+        setpoint.dir_up = (int8_t)frame[9];
+        setpoint.speed_v_cms = rd_u16(&frame[10]);
+        setpoint.mode = frame[12];
         setpoint.tick = now;
         taskEXIT_CRITICAL();
     } else {

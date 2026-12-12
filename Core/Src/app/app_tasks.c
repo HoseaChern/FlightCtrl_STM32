@@ -635,7 +635,8 @@ void App_TaskControl(void const* argument) {
                         vx_cmd = dir_n / norm * speed;
                         vy_cmd = dir_e / norm * speed;
                     }
-                    const float v_up_cmd = -0.01f * (float)setpoint.vz_cms;
+                    const float v_up_cmd =
+                        (float)setpoint.dir_up * 0.01f * (float)setpoint.speed_v_cms;
                     const float error = v_up_cmd - v_up;
                     vertical_integral = control_clamp(vertical_integral + 1.0f * error * dt, 2.0f);
                     a_up = 3.0f * error + vertical_integral;

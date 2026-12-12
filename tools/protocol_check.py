@@ -71,7 +71,8 @@ def main() -> int:
     parser.add_argument("--dir-north", type=int, default=0)
     parser.add_argument("--dir-east", type=int, default=0)
     parser.add_argument("--speed", type=int, default=0, help="horizontal speed, cm/s")
-    parser.add_argument("--vz", type=int, default=0, help="vertical speed, cm/s down")
+    parser.add_argument("--dir-up", type=int, default=0)
+    parser.add_argument("--speed-v", type=int, default=0, help="vertical speed, cm/s")
     parser.add_argument(
         "--bad-checksum",
         action="store_true",
@@ -96,13 +97,14 @@ def main() -> int:
     sent = 0
     for mode, count in steps:
         payload = struct.pack(
-            "<bbHhB7s",
+            "<bbHbHB6s",
             max(-1, min(1, args.dir_north)),
             max(-1, min(1, args.dir_east)),
             max(0, min(65535, args.speed)),
-            max(-32768, min(32767, args.vz)),
+            max(-1, min(1, args.dir_up)),
+            max(0, min(65535, args.speed_v)),
             mode & 0xFF,
-            b"\0" * 7,
+            b"\0" * 6,
         )
         for _ in range(count):
             frame = build_frame(ID_SETPOINT, sent, payload)
