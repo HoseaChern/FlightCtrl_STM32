@@ -316,12 +316,20 @@ void App_TaskControl(void const* argument) {
     for (;;) {
         HAL_IWDG_Refresh(&hiwdg);
         if (MPU6050_Read(&hi2c1, &imu_data) == HAL_OK) {
-            const float accel[3] = {imu_data.ax, imu_data.ay, imu_data.az};
-            const float gyro[3] = {imu_data.gx, imu_data.gy, imu_data.gz};
-            Attitude_Update(accel, gyro, (float)APP_CONTROL_PERIOD_MS / 1000.0f);
-            attitude = Attitude_GetEuler();
-            imu_read_us = imu_data.read_us;
-            imu_status = HAL_OK;
+            float acc_norm = sqrtf(
+                imu_data.ax * imu_data.ax + imu_data.ay * imu_data.ay + imu_data.az * imu_data.az
+            );
+            if (acc_norm < 1.0f) {
+                imu_status = HAL_ERROR;
+                imu_error_count++;
+            } else {
+                const float accel[3] = {imu_data.ax, imu_data.ay, imu_data.az};
+                const float gyro[3] = {imu_data.gx, imu_data.gy, imu_data.gz};
+                Attitude_Update(accel, gyro, (float)APP_CONTROL_PERIOD_MS / 1000.0f);
+                attitude = Attitude_GetEuler();
+                imu_read_us = imu_data.read_us;
+                imu_status = HAL_OK;
+            }
         } else {
             imu_status = HAL_ERROR;
             imu_error_count++;

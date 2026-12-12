@@ -202,51 +202,35 @@ python3 tools/protocol_check.py --port "$DEV_HIL" --baud "$BAUD_HIL" --frames 20
 
 #### 4.1.3 自检失败与恢复
 
-三个状态使用不同文件名, 禁止覆盖前一次采集. 烧录与采集不得并发执行: 先完成 `pio run -t upload`, 再启动采集并按 NRST 或断电上电, 否则 J-Link 与串口并发会使采集出现重复碎片.
+三个状态使用不同协议日志文件, 禁止覆盖. 自检状态用 `0x04` flags 核对, 不依赖 USART1; 正常时 bit3 与 bit6 均为 0, IMU 读取失败时 bit3 为 `0x08`, 标定无效时 bit6 为 `0x40`.
 
-自检状态优先用 `0x04` flags 核对, 不依赖 USART1 启动横幅; 需要横幅时再按下面的采集命令执行. 正常连接时 flags bit3 与 bit6 均为 0; IMU 读取失败时 bit3 为 `0x08`, 标定无效时 bit6 为 `0x40`.
-
-- 传感器连接, 先烧录:
+- 传感器连接, 烧录并运行:
 
 ```bash
 pio run -t upload
-```
-
-- 启动采集, 采集开始后 1 s 内按 NRST:
-
-```bash
-python3 tools/serial_capture.py --port "$DEV_LOG" --baud "$BAUD_LOG" --seconds 20 --out experiments/run/m3_selftest_connected.log
-```
-
-预期启动横幅包含 `imu=0` 与 `cal=1`; 也可用协议检查核对, flags bit3 与 bit6 均为 0:
-
-```bash
 python3 tools/protocol_check.py --port "$DEV_HIL" --baud "$BAUD_HIL" --frames 200 2>&1 | tee experiments/run/m3_selftest_connected_protocol.log
 ```
 
-- 断电, 断开 MPU6050 的 VCC 与 SCL/SDA, 保留 GND. 启动采集后上电:
+预期 `status_flags` 的 bit3 与 bit6 均为 0.
 
-```bash
-python3 tools/serial_capture.py --port "$DEV_LOG" --baud "$BAUD_LOG" --seconds 20 --out experiments/run/m3_selftest_disconnected.log
-```
-
-预期:
-
-- 启动横幅包含 `imu=1` 与 `cal=0`.
-- PD12-PD15 四路 PWM 均为 $1000\ \mu s$ 怠速.
-- `0x04` 的 `status_flags` bit3 为 1, 即 `0x08`; bit6 为 `0x40`.
+- 断电, 断开 MPU6050 的 VCC 与 SCL/SDA, 保留 GND. 重新上电:
 
 ```bash
 python3 tools/protocol_check.py --port "$DEV_HIL" --baud "$BAUD_HIL" --frames 200 2>&1 | tee experiments/run/m3_selftest_disconnected_protocol.log
 ```
 
-- 断电, 恢复 MPU6050 接线. 启动采集后上电:
+预期:
+
+- `status_flags` bit3 为 `0x08`, bit6 为 `0x40`.
+- PD12-PD15 四路 PWM 均为 $1000\ \mu s$ 怠速.
+
+- 断电, 恢复 MPU6050 接线. 重新上电:
 
 ```bash
-python3 tools/serial_capture.py --port "$DEV_LOG" --baud "$BAUD_LOG" --seconds 20 --out experiments/run/m3_selftest_restored.log
+python3 tools/protocol_check.py --port "$DEV_HIL" --baud "$BAUD_HIL" --frames 200 2>&1 | tee experiments/run/m3_selftest_restored_protocol.log
 ```
 
-预期启动横幅 `imu=0`, `cal=1`.
+预期 `status_flags` bit3 与 bit6 恢复为 0.
 
 #### 4.1.4 标定持久化
 
@@ -258,7 +242,7 @@ python3 tools/serial_capture.py --port "$DEV_LOG" --baud "$BAUD_LOG" --seconds 2
 
 #### 4.1.5 结果归档
 
-1. 通过时把 `m3_keys.log`, `m3_selftest_connected.log` 与 `m3_selftest_disconnected.log` 复制到 `experiments/logs/m3/`, 命名带日期.
+1. 通过时把 `m3_keys.log` 与三份 `m3_selftest_*_protocol.log` 复制到 `experiments/logs/m3/`, 命名带日期.
 2. 在 `docs/experiments.md` 追加按键, 自检与零偏记录, 在归档索引登记.
 3. 失败时保留 `run/` 日志用于归因, 不复制到 `logs/`.
 
