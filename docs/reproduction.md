@@ -213,9 +213,11 @@ python3 tools/protocol_check.py --port "$DEV_HIL" --baud "$BAUD_HIL" --frames 20
 
 预期 `status_flags` 的 bit3 与 bit6 均为 0.
 
-- 断电, 断开 MPU6050 的 VCC 与 SCL/SDA, 保留 GND. 重新上电:
+- 断电, 断开 MPU6050 的 VCC 与 SCL/SDA, 保留 GND. 保持 USART6 适配器供电与接线不变. 重新上电, 等待 2 s:
 
 ```bash
+sleep 2
+ls -l "$DEV_HIL"
 python3 tools/protocol_check.py --port "$DEV_HIL" --baud "$BAUD_HIL" --frames 200 2>&1 | tee experiments/run/m3_selftest_disconnected_protocol.log
 ```
 
@@ -224,13 +226,16 @@ python3 tools/protocol_check.py --port "$DEV_HIL" --baud "$BAUD_HIL" --frames 20
 - `status_flags` bit3 为 `0x08`, bit6 为 `0x40`.
 - PD12-PD15 四路 PWM 均为 $1000\ \mu s$ 怠速.
 
-- 断电, 恢复 MPU6050 接线. 重新上电:
+- 断电, 恢复 MPU6050 接线. 重新上电, 等待 2 s:
 
 ```bash
+sleep 2
 python3 tools/protocol_check.py --port "$DEV_HIL" --baud "$BAUD_HIL" --frames 200 2>&1 | tee experiments/run/m3_selftest_restored_protocol.log
 ```
 
 预期 `status_flags` bit3 与 bit6 恢复为 0.
+
+若 `received=0` 或 `status_received=0`, 该次自检无效, 不是自检通过. 先确认 `$DEV_HIL` 仍存在, USART6 适配器仍在供电, 再重试; 不要用空的协议日志判定失败.
 
 #### 4.1.4 标定持久化
 
