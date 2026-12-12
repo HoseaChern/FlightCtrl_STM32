@@ -62,21 +62,52 @@ def main() -> int:
     parser.add_argument("--port", required=True)
     parser.add_argument("--baud", type=int, default=921600)
     parser.add_argument("--frames", type=int, default=2000)
+    parser.add_argument("--cmd", type=int, default=0)
+    parser.add_argument(
+        "--sequence",
+        default="",
+        help="command sequence, e.g. 1:400,2:100,6:400 (cmd:frames)",
+    )
+    parser.add_argument("--throttle", type=int, default=1500)
+    parser.add_argument("--roll", type=int, default=0)
+    parser.add_argument("--pitch", type=int, default=0)
+    parser.add_argument("--yaw", type=int, default=0)
     args = parser.parse_args()
+
+    if args.sequence:
+        steps = []
+        for token in args.sequence.split(","):
+            fields = token.split(":")
+            if len(fields) != 2:
+                parser.error(f"invalid sequence step: {token}")
+            steps.append((int(fields[0]), int(fields[1])))
+    else:
+        steps = [(args.cmd, args.frames)]
 
     ser = serial.Serial(args.port, args.baud, timeout=0)
     parser = Parser()
-    payload = struct.pack("<hhhH6s", 0, 0, 0, 1500, b"\0" * 6)
 
     next_send = time.monotonic()
-    for seq in range(args.frames):
-        ser.write(build_frame(ID_SETPOINT, seq, payload))
-        if ser.in_waiting:
-            parser.feed(ser.read(ser.in_waiting))
-        next_send += 0.005
-        delay = next_send - time.monotonic()
-        if delay > 0:
-            time.sleep(delay)
+    sent = 0
+    for cmd, count in steps:
+        payload = struct.pack(
+            "<hhhHB5s",
+            args.roll,
+            args.pitch,
+            args.yaw,
+            args.throttle,
+            cmd & 0xFF,
+            b"\0" * 5,
+        )
+        for _ in range(count):
+            ser.write(build_frame(ID_SETPOINT, sent, payload))
+            sent += 1
+            if ser.in_waiting:
+                parser.feed(ser.read(ser.in_waiting))
+            next_send += 0.005
+            delay = next_send - time.monotonic()
+            if delay > 0:
+                time.sleep(delay)
 
     deadline = time.monotonic() + 1.0
     while time.monotonic() < deadline:
@@ -98,7 +129,7 @@ def main() -> int:
     loss_rate = lost / (received + lost) if received + lost else 1.0
     intervals = [(b - a) * 1000.0 for a, b in itertools.pairwise(times)]
 
-    print(f"sent={args.frames}")
+    print(f"sent={sent}")
     print(f"received={received}")
     print(f"checksum_errors={parser.checksum_errors}")
     print(f"lost={lost}")
@@ -113,6 +144,24 @@ def main() -> int:
         print("interval_ms_min=nan")
         print("interval_ms_max=nan")
         print("interval_ms_stdev=nan")
+
+    if telemetry:
+        last = telemetry[-1][2]
+        pwm = struct.unpack_from("<HHHH", last, 0)
+        ctrl_time = struct.unpack_from("<H", last, 12)[0]
+        pwm_max = [
+            max(struct.unpack_from("<H", frame[2], 2 * i)[0] for frame in telemetry)
+            for i in range(4)
+        ]
+        print(f"telemetry_pwm={pwm[0]},{pwm[1]},{pwm[2]},{pwm[3]}")
+        print(f"telemetry_pwm_max={pwm_max[0]},{pwm_max[1]},{pwm_max[2]},{pwm_max[3]}")
+        print(f"telemetry_mode={last[8]}")
+        print(f"telemetry_flags=0x{last[9]:02x}")
+        flags_or = 0
+        for frame in telemetry:
+            flags_or |= frame[2][9]
+        print(f"telemetry_flags_or=0x{flags_or:02x}")
+        print(f"telemetry_ctrl_time_100us={ctrl_time}")
 
     status_times = [frame[3] for frame in status]
     if len(status_times) > 1:
@@ -132,9 +181,16 @@ def main() -> int:
         payload = status[-1][2]
         print(f"status_state={payload[10]}")
         print(f"status_flags=0x{payload[11]:02x}")
+        states = []
+        for frame in status:
+            state = frame[2][10]
+            if not states or states[-1] != state:
+                states.append(state)
+        print(f"status_states={states}")
     else:
         print("status_state=nan")
         print("status_flags=nan")
+        print("status_states=[]")
 
     ok = (
         received > 0
