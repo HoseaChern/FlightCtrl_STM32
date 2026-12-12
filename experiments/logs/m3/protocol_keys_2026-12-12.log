@@ -1,0 +1,14 @@
+sent=200
+received=400
+checksum_errors=0
+lost=0
+loss_rate=0.000000
+interval_ms_mean=4.992
+interval_ms_min=2.310
+interval_ms_max=6.245
+interval_ms_stdev=0.394
+status_received=20
+status_interval_ms_mean=99.912
+status_interval_ms_stdev=0.603
+status_state=0
+status_flags=0x00
