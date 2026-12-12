@@ -289,7 +289,7 @@ EOF
 
 ## 5. M4 控制与混控
 
-目的: 串级 PID, X 型混控, 200 Hz PWM 输出, 垂直起飞/悬停/降落状态机.
+目的: 串级 PID, X 型混控, 200 Hz PWM 输出, 垂直起飞/悬停/降落与前进/后退/转向前进状态机.
 
 执行:
 
@@ -297,6 +297,40 @@ EOF
 mkdir -p experiments/run
 pio run 2>&1 | tee experiments/run/m4_build.log
 pio run -t upload
+```
+
+先确认 DISARMED 与 PWM 怠速:
+
+```bash
+python3 tools/serial_capture.py --port "$DEV_LOG" --baud "$BAUD_LOG" --seconds 12 --out experiments/run/m4_disarmed_uart.log --prefix '[BOOT],[STAT]' --dedup
+python3 tools/protocol_check.py --port "$DEV_HIL" --baud "$BAUD_HIL" --frames 200 --cmd 0 --throttle 1000 2>&1 | tee experiments/run/m4_disarmed_protocol.log
+```
+
+硬件台架不装桨叶, 用 `0x03` 逐项检查状态与 PWM. `--sequence` 的每段为 `cmd:帧数`, 200 Hz 下 400 帧约 2 s:
+
+```bash
+python3 tools/protocol_check.py --port "$DEV_HIL" --baud "$BAUD_HIL" --sequence 5:50,1:400,2:400 2>&1 | tee experiments/run/m4_takeoff_hover.log
+python3 tools/protocol_check.py --port "$DEV_HIL" --baud "$BAUD_HIL" --sequence 5:50,1:400,2:100,6:400 2>&1 | tee experiments/run/m4_forward.log
+python3 tools/protocol_check.py --port "$DEV_HIL" --baud "$BAUD_HIL" --sequence 5:50,1:400,2:100,7:400 2>&1 | tee experiments/run/m4_backward.log
+python3 tools/protocol_check.py --port "$DEV_HIL" --baud "$BAUD_HIL" --sequence 5:50,1:400,2:100,8:400 2>&1 | tee experiments/run/m4_turn_left.log
+python3 tools/protocol_check.py --port "$DEV_HIL" --baud "$BAUD_HIL" --sequence 5:50,1:400,2:100,9:400 2>&1 | tee experiments/run/m4_turn_right.log
+python3 tools/protocol_check.py --port "$DEV_HIL" --baud "$BAUD_HIL" --sequence 5:50,1:400,2:100,3:500 2>&1 | tee experiments/run/m4_land.log
+python3 tools/protocol_check.py --port "$DEV_HIL" --baud "$BAUD_HIL" --sequence 5:50,1:400,4:200,5:200 2>&1 | tee experiments/run/m4_failsafe.log
+```
+
+每段以 `5:50` 的 `cmd=5` 归零到 DISARMED, 使各测试独立; 若当前处于 FAILSAFE, `cmd=5` 同时完成解除.
+
+同时采集 USART1 的 `[FSM]` 迁移日志:
+
+```bash
+python3 tools/serial_capture.py --port "$DEV_LOG" --baud "$BAUD_LOG" --seconds 15 --out experiments/run/m4_fsm_uart.log --prefix '[BOOT],[STAT],[FSM],[KEY]' --dedup &
+python3 tools/protocol_check.py --port "$DEV_HIL" --baud "$BAUD_HIL" --sequence 5:50,1:400,2:100,6:400 2>&1 | tee experiments/run/m4_fsm_protocol.log
+wait
+```
+
+有上位机时执行 Gazebo 硬件在环:
+
+```bash
 cd "$HIL_DIR"
 timeout 600 gz sim -r worlds/flightctrl_hil.sdf 2>&1 | tee "$PROJ/experiments/run/m4_gazebo.log"
 cd "$PROJ"
@@ -304,7 +338,7 @@ cd "$PROJ"
 
 示波器测量 PD12-PD15, 记录到 `experiments/run/m4_pwm.txt`.
 
-产物: `experiments/run/m4_*`; 代码位于 `Core/Src/app/control/pid.c`, `Core/Src/app/control/mixer.c`, `Core/Src/app/drivers/motor.c`.
+产物: `experiments/run/m4_*`; 代码位于 `Core/Src/app/control/pid.c`, `Core/Src/app/control/mixer.c`, `Core/Src/app/control/flight_fsm.c`, `Core/Src/app/drivers/motor.c`.
 
 验收:
 
@@ -315,6 +349,10 @@ cd "$PROJ"
 5. `cmd=1` 后 2 s 内由 DISARMED 进入 HOVER; `cmd=3` 后 2 s 内进入 DISARMED; `cmd=4` 立即进入 FAILSAFE; `cmd=5` 且故障清除后回到 DISARMED.
 6. USART1 出现对应的状态迁移日志, `0x04` 的 `state` 与日志一致.
 7. `0x02` 的 PWM 值与 TIM4 CCR 换算的脉宽一致, 误差小于 $2\ \mu s$.
+8. `cmd=6` 的 `state=3`, 期望俯仰为 $-10^\circ$; `cmd=7` 的 `state=4`, 期望俯仰为 $+10^\circ$.
+9. `cmd=8` 的 `state=5`, 偏航角以 $-30^\circ/\text{s}$ 累积; `cmd=9` 的 `state=6`, 偏航角以 $+30^\circ/\text{s}$ 累积. 六轴偏航存在漂移, 允许较大误差, 只检查方向与量级.
+10. 平移与转向期间 `0x04` 的 flags bit0 与 bit1 为 0; 停止发送 `0x03` 100 ms 后 bit1 置位且进入 FAILSAFE.
+11. 仿真模式下 `0x02` 的 `mode=1`, 实物模式为 `0`.
 
 ## 6. M5 故障处理
 
@@ -376,9 +414,12 @@ markdownlint-cli2 "**/*.md" 2>&1 | tee experiments/run/m6_markdownlint.log
 ```bash
 clang-format --dry-run --Werror Core/Src/app/**/*.c Core/Inc/app/**/*.h
 pio run -t compiledb
+mkdir -p experiments/run
+gcc -std=c11 -Wall -Wextra -I Core/Inc tests/host/test_m4.c Core/Src/app/control/pid.c Core/Src/app/control/mixer.c Core/Src/app/control/flight_fsm.c -lm -o experiments/run/test_m4
+experiments/run/test_m4 2>&1 | tee experiments/run/m4_unit_test.log
 ```
 
-`compile_commands.json` 为生成物, 不提交.
+`compile_commands.json` 为生成物, 不提交. `tests/host/test_m4.c` 在主机上验证混控力矩回算, PID 方向与 FSM 迁移, 不依赖 HAL.
 
 ## 9. 交付前检查
 

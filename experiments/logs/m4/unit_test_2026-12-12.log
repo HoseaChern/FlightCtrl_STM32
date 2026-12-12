@@ -1,0 +1,21 @@
+OK hover total thrust
+OK hover pulse
+OK positive roll
+OK roll torque recovered
+OK positive pitch
+OK pitch torque recovered
+OK positive yaw
+OK yaw torque recovered
+OK pid positive error
+OK fsm init
+OK takeoff entry
+OK takeoff to hover
+OK forward entry
+OK forward pitch
+OK left turn entry
+OK left turn yaw direction
+OK stop to failsafe
+OK failsafe idle
+OK release blocked by fault
+OK release to disarmed
+failures=0

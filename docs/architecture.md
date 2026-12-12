@@ -38,7 +38,7 @@ Task_Log 1 s
 
 `0x02` 与 `0x04` 共用 USART6 发送通道. 发送方只向 4 帧队列提交完整帧, 由 `Task_Comm` 的 `UartProtocol_ProcessTx` 单一出口串行启动 DMA, 避免两个任务同时写 `huart6` 与发送缓冲. 队列深度 4, 单帧 20 字节, 总计 80 字节.
 
-传感器与设定快照的 **目标设计** 为双缓冲加序号: 写方在临界区内更新序号与数据, 读方读取序号前后各一次, 两次一致才采用. **当前实现** 为 `Task_Comm` 直接逐字段写入 `sensor` 与 `setpoint` 结构体, `Task_Control` 直接拷贝读取, 未使用序号或临界区. 该差异在 M4 控制环投运前补齐.
+传感器与设定快照在 `UartProtocol_GetSensor` 与 `UartProtocol_GetSetpoint` 中使用临界区整体复制; 写入方 `dispatch_frame` 同样在临界区内更新, 避免 `Task_Control` 读取时被 `Task_Comm` 写入撕裂. 结构体小于 32 字节, 临界区长度远小于 5 ms 控制周期.
 
 ## 3. 时间预算
 
@@ -163,7 +163,8 @@ LED1 正常以 1 Hz 方波翻转, 半周期 500 ms. 以下任一条件成立时�
 ## 8. 现状与目标差异
 
 1. SW2 的 EXTI 回调与看门狗暂停尚未实现; 目标在 M5 完成.
-2. 串级 PID, 混控, PWM 控制量与飞行状态机尚未实现; 目标在 M4 完成.
-3. 遥测 PWM 现固定 1000; 目标在 M4 接入实际控制量.
+2. 串级 PID, 混控, 电机映射, 飞行状态机与新增平飞/转向状态已实现; 代码位于 `Core/Src/app/control/` 与 `Core/Src/app/drivers/motor.c`.
+3. 遥测 `0x02` 已填入实际 PWM, `mode`, `flags` 与 `ctrl_time`; 悬停与飞行性能仍需台架与 Gazebo 验证.
 4. 任务失活监控尚未实现; 目标在 M5 完成.
 5. 上电自检现覆盖 IMU `WHO_AM_I` 与 TIM4 PWM 启动; 时钟, RTC 与 IWDG 的显式失败标志待补.
+6. `0x01` 三帧确认, 100 ms 回退 I2C, 设定超时与 I2C 失败进入 FAILSAFE 已实现; 新状态值 3-9 见 [通信协议](protocol.md).

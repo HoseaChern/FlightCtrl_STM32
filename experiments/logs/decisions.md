@@ -102,3 +102,39 @@
 | 改动 | `Task_Status` 在消抖确认时读取 RTC 日期时间字段并入队, `Task_Log` 负责格式化; 固件版本 0.3.0 -> 0.3.3 |
 | 原因 | `Task_Log` 周期 1 s, 同一秒内入队的按下与抬起共用同一时间戳; 若在 `Task_Status` 内调用 `snprintf`, 其 512 B 栈会溢出并触发 IWDG 复位, 故只入队整型字段 |
 | 影响面 | `Core/Src/app/app_tasks.c`, `Core/Inc/app/app_config.h`, 固件 RAM 19088 B 与 Flash 34176 B, M3 按键日志 |
+
+## 2026-12-12 M4 姿态反解符号
+
+| 项 | 内容 |
+| --- | --- |
+| 原计划 | 滚转与俯仰使用 `atan2(f_y,f_z)` 与 `atan2(-f_x,sqrt(f_y^2+f_z^2))` |
+| 改动 | 改为 $\phi=\operatorname{atan2}(-f_y,-f_z)$ 与 $\theta=\operatorname{atan2}(f_x,\sqrt{f_y^2+f_z^2})$ |
+| 原因 | 机体系为 FRD, 静止时 $f_z\approx-8192$ LSB; 旧式在水平时滚转分支为 $\pi$, 与 Gazebo 传感器契约不符 |
+| 影响面 | `Core/Src/app/control/attitude.c`, M2 绝对角约定, M4 滚转/俯仰控制方向 |
+
+## 2026-12-12 M4 混控偏航臂
+
+| 项 | 内容 |
+| --- | --- |
+| 原计划 | 偏航力矩取 $\tau_z=\sum\sigma_i cT_i$, 分配矩阵使用 $c$ |
+| 改动 | 定义 $q=c/k_T=0.01\ \text{m}$, 改为 $\tau_z=\sum\sigma_i qT_i$; 矩阵, 逆矩阵与 `mixer.c` 同步替换 |
+| 原因 | $c$ 的单位为 $\text{N}\cdot\text{m}/\mu s^2$, 直接乘推力 $T_i$ 量纲不成立; 主机测试中偏航力矩无法回算并立即饱和 |
+| 影响面 | `docs/design.md` 第 6 节, `Core/Src/app/control/mixer.c`, `Core/Inc/app/control/mixer.h`, 偏航权限 |
+
+## 2026-12-12 M4 电机位置表
+
+| 项 | 内容 |
+| --- | --- |
+| 原计划 | M1 $(a,-a)$ 前右, M2 $(-a,-a)$ 后右, M3 $(-a,a)$ 后左, M4 $(a,a)$ 前左 |
+| 改动 | 改为 M1 $(a,a)$ 前右, M2 $(-a,a)$ 后右, M3 $(-a,-a)$ 后左, M4 $(a,-a)$ 前左 |
+| 原因 | FRD 的 $y$ 轴向右; 旧表把 $y$ 正方向当作向左, 与混控矩阵 $\tau_x$ 行符号矛盾 |
+| 影响面 | `docs/design.md` 第 6 节, 电机接线与滚转/俯仰力矩方向 |
+
+## 2026-12-12 M4 飞行状态与 FSM
+
+| 项 | 内容 |
+| --- | --- |
+| 原计划 | 仅 DISARMED/TAKEOFF/HOVER/LAND/FAILSAFE 五态, `cmd` 0-5 |
+| 改动 | 增加 FORWARD, BACKWARD, TURN_LEFT_FORWARD, TURN_RIGHT_FORWARD, MANUAL; `cmd` 6-9; 状态转移表与函数指针表实现 |
+| 原因 | 四旋翼需要前进, 后退与转向前进; 六轴 IMU 偏航漂移使转向只能作为相对转向, 精度较低 |
+| 影响面 | `docs/design.md` 第 8.1 节, `docs/protocol.md` `cmd`/`state`, `Core/Src/app/control/flight_fsm.c` |

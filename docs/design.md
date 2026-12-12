@@ -146,7 +146,7 @@ $$
 T_d = 4k_T(u_c-1000)^2
 $$
 
-反扭矩系数比 $c/k_T = 0.01\ \text{m}$, 比臂长小一个量级, 偏航权限约为滚转权限的 $1/5$, 保证偏航通道可控但不与滚转争夺饱和余量.
+反扭矩系数比 $c/k_T = 0.01\ \text{m}$, 比臂长小一个量级, 偏航权限约为滚转权限的 $1/16$, 保证偏航通道可控但不与滚转争夺饱和余量.
 
 ## 6. X 型混控
 
@@ -154,10 +154,10 @@ $$
 
 | 电机 | 位置 $(x_i,y_i)$ | 转向, 从上方看 | 反扭矩符号 $\sigma_i$ |
 | --- | --- | --- | --- |
-| M1 | $(a,-a)$ 前右 | 逆时针 | $+1$ |
-| M2 | $(-a,-a)$ 后右 | 顺时针 | $-1$ |
-| M3 | $(-a,a)$ 后左 | 逆时针 | $+1$ |
-| M4 | $(a,a)$ 前左 | 顺时针 | $-1$ |
+| M1 | $(a,a)$ 前右 | 逆时针 | $+1$ |
+| M2 | $(-a,a)$ 后右 | 顺时针 | $-1$ |
+| M3 | $(-a,-a)$ 后左 | 逆时针 | $+1$ |
+| M4 | $(a,-a)$ 前左 | 顺时针 | $-1$ |
 
 推力沿 $-z$ 方向: $\mathbf{F}_i = [0,0,-T_i]^T$. 力矩 $\tau_i = \mathbf{r}_i \times \mathbf{F}_i$:
 
@@ -165,7 +165,7 @@ $$
 \tau_{x,i} = -y_i T_i,\quad \tau_{y,i} = x_i T_i,\quad \tau_{z,i} = \sigma_i c T_i
 $$
 
-对四个电机求和:
+由 $Q_i=(c/k_T)T_i$ 定义单位推力反扭矩臂 $q=c/k_T=0.01\ \text{m}$, 对四个电机求和:
 
 $$
 \begin{bmatrix}T\\\tau_x\\\tau_y\\\tau_z\end{bmatrix}
@@ -174,21 +174,21 @@ $$
 1 & 1 & 1 & 1\\
 -a & -a & a & a\\
 a & -a & -a & a\\
-c & -c & c & -c
+q & -q & q & -q
 \end{bmatrix}
 \begin{bmatrix}T_1\\T_2\\T_3\\T_4\end{bmatrix}
 $$
 
-记系数矩阵为 $M$. 其行列式 $\det M = -16a^2c \neq 0$, 故可逆. 逆矩阵给出分配律:
+记系数矩阵为 $M$. 其行列式 $\det M = -16a^2q \neq 0$, 故可逆. 逆矩阵给出分配律:
 
 $$
 \begin{bmatrix}T_1\\T_2\\T_3\\T_4\end{bmatrix}
 =
 \begin{bmatrix}
-\frac14 & -\frac{1}{4a} & \frac{1}{4a} & \frac{1}{4c}\\
-\frac14 & -\frac{1}{4a} & -\frac{1}{4a} & -\frac{1}{4c}\\
-\frac14 & \frac{1}{4a} & -\frac{1}{4a} & \frac{1}{4c}\\
-\frac14 & \frac{1}{4a} & \frac{1}{4a} & -\frac{1}{4c}
+\frac14 & -\frac{1}{4a} & \frac{1}{4a} & \frac{1}{4q}\\
+\frac14 & -\frac{1}{4a} & -\frac{1}{4a} & -\frac{1}{4q}\\
+\frac14 & \frac{1}{4a} & -\frac{1}{4a} & \frac{1}{4q}\\
+\frac14 & \frac{1}{4a} & \frac{1}{4a} & -\frac{1}{4q}
 \end{bmatrix}
 \begin{bmatrix}T_d\\\tau_{x,d}\\\tau_{y,d}\\\tau_{z,d}\end{bmatrix}
 $$
@@ -196,7 +196,7 @@ $$
 代码实现直接按上式展开, 不调用矩阵求逆. 变量命名与公式对应:
 
 ```c
-float t1 = 0.25f * T_d - tau_x / (4.0f * a) + tau_y / (4.0f * a) + tau_z / (4.0f * c);
+float t1 = 0.25f * T_d - tau_x / (4.0f * a) + tau_y / (4.0f * a) + tau_z / (4.0f * q);
 ```
 
 分配后的饱和处理: 先按上式求 $T_i$, 再钳位到 $[0, k_T(2000-1000)^2] = [0,10]\ \text{N}$:
@@ -205,7 +205,7 @@ $$
 T_i^{sat} = \mathrm{clamp}(T_i, 0, 10)
 $$
 
-钳位后用 $M$ 正算实际总推力与力矩, 反馈给积分抗饱和. 该处理是投影而非最优分配, 大机动时姿态权限会下降. 备选方案见风险表.
+钳位后用 $M$ 正算实际总推力与力矩并置饱和标志. 当前版本尚未把实际力矩反馈到积分抗饱和, 大机动时积分可能饱和; 该项列为 M4 台架调参内容. 该处理是投影而非最优分配, 大机动时姿态权限会下降. 备选方案见风险表.
 
 PWM 寄存器映射: TIM4 计数时钟 $500\ \text{kHz}$, 每计数 $2\ \mu s$, 故
 
@@ -234,7 +234,7 @@ $$
 \theta_{acc} = \operatorname{atan2}\left(f_x,\sqrt{f_y^2+f_z^2}\right)
 $$
 
-注意机体系 $z$ 向下, 静止时 $f_z \approx -g_0$, 对应原始值约为 $-8192$ LSB. 该符号约定同时用于实物与仿真.
+注意机体系 $z$ 向下, 静止时 $f_z \approx -g_0$, 对应原始值约为 $-8192$ LSB. 该符号约定同时用于实物与仿真. 实物安装时 MPU6050 的 $x/y/z$ 轴必须与机体系 FRD 对齐; 模块反向安装会翻转滚转或俯仰符号.
 
 互补滤波:
 
@@ -308,17 +308,31 @@ $$
 
 控制周期默认 5 ms, 即 200 Hz, 在 `app_config.h` 中可配置为 5 ms 或 10 ms; 5 ms 对应 200 Hz 姿态控制, 10 ms 用于降低负载或兼容较低带宽的执行器.
 
+状态机采用与 `2_led_fsm` 相同的两层查表结构:
+
+```c
+static const FlightState state_transition_table[FLIGHT_STATE_COUNT][FLIGHT_EVENT_COUNT];
+static void (*const state_handler_table[FLIGHT_STATE_COUNT])(FlightFsm*, const FlightFsmInput*);
+```
+
+`FlightFsm_Update` 先把 `0x03` 的 `cmd` 映射为事件, 查转移表得到下一状态, 再通过函数指针表调用当前状态处理函数. 状态处理函数只写 `FlightOutput` 的期望姿态与油门, PID 与混控不进入状态机.
+
 状态与迁移:
 
 | 状态 | 油门 | 姿态 | 迁移条件 |
 | --- | --- | --- | --- |
 | DISARMED | 1000 | 水平 | `cmd=1` -> TAKEOFF |
-| TAKEOFF | 由 1000 线性升至 $u_h$ | 水平 | 到达 $u_h$ 后 -> HOVER |
-| HOVER | $u_h$ | 跟踪 `0x03` 设定, `cmd=0` 为手动 | `cmd=3` -> LAND; `cmd=4` -> FAILSAFE |
+| TAKEOFF | 由 1000 线性升至 $u_h$ | 水平 | 到达 $u_h$ 后 -> HOVER; `cmd=4` -> FAILSAFE |
+| HOVER | $u_h$ | 水平, 偏航跟随测量值 | `cmd=6/7/8/9` 进入对应平飞; `cmd=0` -> MANUAL; `cmd=3` -> LAND |
+| FORWARD | $u_h$ | $\theta_d=-10^\circ$ | `cmd=2` -> HOVER; `cmd=7` -> BACKWARD |
+| BACKWARD | $u_h$ | $\theta_d=+10^\circ$ | `cmd=2` -> HOVER; `cmd=6` -> FORWARD |
+| TURN_LEFT_FORWARD | $u_h$ | $\theta_d=-10^\circ$, $\dot\psi_d=-30^\circ/\text{s}$ | `cmd=2` -> HOVER; `cmd=6/7` 退出转向 |
+| TURN_RIGHT_FORWARD | $u_h$ | $\theta_d=-10^\circ$, $\dot\psi_d=+30^\circ/\text{s}$ | `cmd=2` -> HOVER; `cmd=6/7` 退出转向 |
 | LAND | 由 $u_h$ 线性降至 1000 | 水平 | 到达 1000 后 -> DISARMED |
 | FAILSAFE | 1000 | 水平 | `cmd=5` 且故障清除 -> DISARMED |
+| MANUAL | `0x03` 油门 | `0x03` 滚转/俯仰/偏航, 倾角限 $\pm30^\circ$ | `cmd=2` -> HOVER; `cmd=3` -> LAND |
 
-任意状态收到 `cmd=4` 或设定帧超时 100 ms 时立即进入 FAILSAFE.
+任意飞行状态收到 `cmd=4` 或设定帧超时 100 ms 时进入 FAILSAFE.
 
 起飞与降落为时间斜坡, 悬停油门取第 5 节的理论值 $u_h=1606.4\ \mu s$:
 
@@ -329,6 +343,10 @@ $$
 $$
 u_{land}(t) = u_h - (u_h-1000)\frac{t}{T_{land}},\qquad T_{land}=2\ \text{s}
 $$
+
+平移与转向不使用位置环. FORWARD 与 BACKWARD 以固定俯仰角产生水平加速度, 高度由开环悬停油门维持; 无高度传感器时, 倾斜造成的高度损失由外部条件或仿真模型承担. TURN_LEFT_FORWARD 与 TURN_RIGHT_FORWARD 在进入状态时取当前偏航角, 按 $\pm30^\circ/\text{s}$ 累积期望偏航角. 六轴 IMU 的偏航角由陀螺积分得到, 存在漂移, 因此转向是相对转向, 绝对精度低于滚转与俯仰.
+
+非转向状态令 $\psi_d$ 跟随当前测量偏航角, 不主动保持航向, 避免控制器为追逐漂移的偏航估计而产生持续偏航力矩. MANUAL 的 `yaw_d` 取自 `0x03`, 同样受六轴漂移限制.
 
 系统无高度传感器, 起飞与降落为开环时间斜坡, 只保证推力方向与姿态; 垂直速度由上位机或外部条件决定. 设定帧超时 100 ms 或实物模式 I2C 连续失败超过 20 ms 时进入 FAILSAFE. 状态迁移通过 USART1 输出, 状态值随 `0x04` 上报.
 

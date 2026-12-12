@@ -60,7 +60,7 @@ $$
 | 10 | 2 | last_cnt | uint16 | 最近一帧有效报文的 CNT |
 | 12 | 2 | ctrl_time | uint16 | 控制任务耗时, 0.1 ms 单位 |
 
-当前固件的遥测尚未接入控制环: `pwm1` 至 `pwm4` 固定为 1000, `mode` 与 `ctrl_time` 固定为 0, `flags` 取当前状态标志, `last_cnt` 取最近一帧有效报文的 `CNT`. 控制环投运后填入实际值.
+当前固件已接入控制环: `pwm1` 至 `pwm4` 为 TIM4 实际输出脉宽; `mode` 为 0 实物, 1 仿真; `flags` 取当前状态标志; `ctrl_time` 为控制任务耗时, 0.1 ms 单位; `last_cnt` 取最近一帧有效报文的 `CNT`.
 
 `0x03` 载荷:
 
@@ -77,12 +77,16 @@ $$
 
 | 值 | 命令 | 行为 |
 | --- | --- | --- |
-| 0 | 手动 | 直接使用 roll, pitch, yaw, throttle 设定 |
-| 1 | 起飞 | 油门由 1000 斜坡升至悬停油门, 进入 HOVER |
-| 2 | 悬停 | 在 HOVER 保持姿态与悬停油门 |
-| 3 | 降落 | 油门由悬停值斜坡降至 1000, 进入 DISARMED |
+| 0 | 手动 | 进入 MANUAL, 直接使用 roll, pitch, yaw, throttle 设定 |
+| 1 | 起飞 | 油门由 1000 斜坡升至悬停油门, 进入 TAKEOFF |
+| 2 | 悬停 | 进入 HOVER, 保持水平姿态与悬停油门 |
+| 3 | 降落 | 油门由悬停值斜坡降至 1000, 进入 LAND |
 | 4 | 停止 | 立即置水平姿态与 1000 油门, 进入 FAILSAFE |
 | 5 | 解除 | FAILSAFE 且故障清除时回到 DISARMED |
+| 6 | 前进 | 进入 FORWARD, 俯仰 $-10^\circ$, 悬停油门 |
+| 7 | 后退 | 进入 BACKWARD, 俯仰 $+10^\circ$, 悬停油门 |
+| 8 | 左转前进 | 进入 TURN_LEFT_FORWARD, 俯仰 $-10^\circ$, 偏航角以 $-30^\circ/\text{s}$ 累积 |
+| 9 | 右转前进 | 进入 TURN_RIGHT_FORWARD, 俯仰 $-10^\circ$, 偏航角以 $+30^\circ/\text{s}$ 累积 |
 
 `0x04` 载荷:
 
@@ -97,7 +101,7 @@ $$
 | 11 | 1 | flags | uint8 | bit0 传感器超时, bit1 设定超时, bit2 饱和, bit3 I2C 失败, bit4 异常显示, bit5 任务失活, bit6 标定无效 |
 | 12 | 2 | reserved | uint16 | 置 0 |
 
-`state` 取值: 0 DISARMED, 1 TAKEOFF, 2 HOVER, 3 LAND, 4 FAILSAFE.
+`state` 取值: 0 DISARMED, 1 TAKEOFF, 2 HOVER, 3 FORWARD, 4 BACKWARD, 5 TURN_LEFT_FORWARD, 6 TURN_RIGHT_FORWARD, 7 LAND, 8 FAILSAFE, 9 MANUAL.
 
 ## 3. 接收状态机与丢包判定
 
@@ -134,7 +138,7 @@ USART6 采用 `HAL_UARTEx_ReceiveToIdle_DMA` 循环接收 [2]. IDLE, 半满与�
 
 模式切换采用计数滞回, 避免单帧丢失造成抖动.
 
-当前固件解析 `0x01` 与 `0x03` 并更新快照, 模式切换, 设定超时与失效保护尚未实现; 上述 flags bit0/bit1 与对应 LED 行为在 M4 与 M5 接入.
+当前固件已实现连续 3 帧 `0x01` 确认与 100 ms 超时回退 I2C; 设定帧超时与 I2C 连续失败进入 FAILSAFE; LED 在上述超时期间切换为 2 Hz.
 
 ## 5. 仿真传感器的生成契约
 

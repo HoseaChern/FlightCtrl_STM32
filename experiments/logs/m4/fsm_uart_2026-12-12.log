@@ -1,0 +1,7 @@
+[FSM] 2000-01-01 00:49:55.000 TAKEOFF
+[STAT] 2000-01-01 00:49:56.000 fast=801 slow=40 sec=5 tx=841 rx=382 chk=0 lost=0 ovf=0 drop=0 ierr=0 state=1 pwm=2000/1000/1324/1000 ax=-916 ay=-124 az=374 gx=-3720 gy=-2805 gz=-7195 r=154349 p=-63927 y=31283 us=390
+[FSM] 2000-01-01 00:49:57.000 HOVER
+[FSM] 2000-01-01 00:49:57.000 FORWARD
+[FSM] 2000-01-01 00:49:59.000 FAILSAFE
+[STAT] 2000-01-01 00:50:01.000 fast=1801 slow=90 sec=10 tx=1891 rx=950 chk=0 lost=0 ovf=0 drop=0 ierr=0 state=8 pwm=1000/1000/1000/1000 ax=-913 ay=-123 az=370 gx=-3841 gy=-2866 gz=-7317 r=154306 p=-63950 y=91343 us=390
+[STAT] 2000-01-01 00:50:06.000 fast=2801 slow=140 sec=15 tx=2941 rx=950 chk=0 lost=0 ovf=0 drop=0 ierr=0 state=8 pwm=1000/1000/1000/1000 ax=-917 ay=-125 az=369 gx=-3720 gy=-2927 gz=-7073 r=154353 p=-63941 y=151463 us=390
