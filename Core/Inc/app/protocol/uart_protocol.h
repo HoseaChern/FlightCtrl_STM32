@@ -36,6 +36,16 @@ typedef struct {
 } UartProtocolPose;
 
 typedef struct {
+    int16_t roll_cdeg;
+    int16_t pitch_cdeg;
+    int16_t yaw_cdeg;
+    int16_t p_ddps;
+    int16_t q_ddps;
+    int16_t r_ddps;
+    uint32_t tick;
+} UartProtocolAttitude;
+
+typedef struct {
     uint32_t valid;
     uint32_t checksum_error;
     uint32_t lost;
@@ -55,6 +65,7 @@ void UartProtocol_SendStatus(uint8_t state, uint8_t flags);
 uint8_t UartProtocol_GetSensor(UartProtocolSensor* out);
 uint8_t UartProtocol_GetSetpoint(UartProtocolSetpoint* out);
 uint8_t UartProtocol_GetPose(UartProtocolPose* out);
+uint8_t UartProtocol_GetAttitude(UartProtocolAttitude* out);
 uint32_t UartProtocol_GetPoseAgeMs(void);
 uint8_t UartProtocol_SimReady(void);
 uint32_t UartProtocol_GetSensorAgeMs(void);

@@ -74,6 +74,8 @@ static FlightFsm flight;
 static Pid pid_roll;
 static float altitude_ref_m;
 static float vertical_integral;
+static float velocity_integral_n;
+static float velocity_integral_e;
 static Pid pid_pitch;
 static Pid pid_yaw;
 static MixerOutput mixer_output;
@@ -552,6 +554,12 @@ void App_TaskControl(void const* argument) {
             const float gyro[3] = {imu_data.gx, imu_data.gy, imu_data.gz};
             Attitude_Update(accel, gyro, dt);
             attitude = Attitude_GetEuler();
+            UartProtocolAttitude pose_attitude;
+            if (UartProtocol_GetAttitude(&pose_attitude) != 0U) {
+                attitude.roll = 0.01f * (float)pose_attitude.roll_cdeg * 0.017453293f;
+                attitude.pitch = 0.01f * (float)pose_attitude.pitch_cdeg * 0.017453293f;
+                attitude.yaw = 0.01f * (float)pose_attitude.yaw_cdeg * 0.017453293f;
+            }
             imu_read_us = imu_data.read_us;
         }
         if (i2c_failed != 0U) {
@@ -592,6 +600,8 @@ void App_TaskControl(void const* argument) {
         if (flight.state != previous_state) {
             state_log_push(flight.state);
             vertical_integral = 0.0f;
+            velocity_integral_n = 0.0f;
+            velocity_integral_e = 0.0f;
             if (flight.state == FLIGHT_TAKEOFF || flight.state == FLIGHT_HOVER) {
                 UartProtocolPose pose_entry;
                 if (UartProtocol_GetPose(&pose_entry) != 0U) {
@@ -660,8 +670,17 @@ void App_TaskControl(void const* argument) {
                     a_up = -2.0f * v_up;
                 }
 
-                const float a_north = 0.8f * (vx_cmd - vx);
-                const float a_east = 0.8f * (vy_cmd - vy);
+                if (flight.state == FLIGHT_MANUAL) {
+                    velocity_integral_n =
+                        control_clamp(velocity_integral_n + 0.5f * (vx_cmd - vx) * dt, 0.8f);
+                    velocity_integral_e =
+                        control_clamp(velocity_integral_e + 0.5f * (vy_cmd - vy) * dt, 0.8f);
+                } else {
+                    velocity_integral_n = 0.0f;
+                    velocity_integral_e = 0.0f;
+                }
+                const float a_north = 0.8f * (vx_cmd - vx) + velocity_integral_n;
+                const float a_east = 0.8f * (vy_cmd - vy) + velocity_integral_e;
                 pitch_d = control_clamp(-a_north / 9.8f, 0.1745f);
                 roll_d = control_clamp(a_east / 9.8f, 0.1745f);
                 throttle_us = 1606.4f + 31.0f * a_up;
@@ -684,6 +703,8 @@ void App_TaskControl(void const* argument) {
             thrust_d = Mixer_ThrottleToThrust(throttle_us);
         } else {
             vertical_integral = 0.0f;
+            velocity_integral_n = 0.0f;
+            velocity_integral_e = 0.0f;
             Pid_Reset(&pid_roll);
             Pid_Reset(&pid_pitch);
             Pid_Reset(&pid_yaw);
