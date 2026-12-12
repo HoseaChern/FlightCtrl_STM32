@@ -83,6 +83,19 @@ static uint8_t i2c_failed;
 static uint8_t sim_active;
 static uint32_t imu_fail_ms;
 static uint16_t control_time_100us;
+static uint32_t reboot_count;
+static uint8_t selftest_clock;
+static uint8_t selftest_rtc;
+static uint8_t selftest_iwdg;
+static volatile uint32_t comm_heartbeat_tick;
+static volatile uint32_t status_heartbeat_tick;
+static volatile uint32_t comm_error_until;
+static uint8_t task_fault;
+static uint8_t control_fault;
+static uint8_t comm_fault;
+static uint8_t fault_latched;
+static volatile uint8_t wdg_pause;
+static uint32_t control_overrun_count;
 
 static volatile uint8_t led_anomaly;
 static uint8_t key_stable[APP_KEY_COUNT];
@@ -222,7 +235,7 @@ static uint8_t status_flags(void) {
     if (mixer_output.saturated != 0U) {
         flags |= 0x04U;
     }
-    if (i2c_failed != 0U) {
+    if (i2c_failed != 0U || (fault_latched & 0x08U) != 0U) {
         flags |= 0x08U;
     }
     if (led_anomaly != 0U) {
@@ -230,6 +243,12 @@ static uint8_t status_flags(void) {
     }
     if (calibration_valid == 0U) {
         flags |= 0x40U;
+    }
+    if (task_fault != 0U || control_fault != 0U || (fault_latched & 0x20U) != 0U) {
+        flags |= 0x20U;
+    }
+    if (comm_fault != 0U) {
+        flags |= 0x80U;
     }
     return flags;
 }
@@ -241,6 +260,16 @@ static uint8_t bcd_to_u8(uint8_t value) {
 static void backup_init(void) {
     __HAL_RCC_PWR_CLK_ENABLE();
     HAL_PWR_EnableBkUpAccess();
+}
+
+static void reboot_count_init(void) {
+    uint32_t count = RTC->BKP0R;
+    if (count == 0xFFFFFFFFU) {
+        count = 0U;
+    }
+    count++;
+    RTC->BKP0R = count;
+    reboot_count = count;
 }
 
 static const char* reset_cause_text(void) {
@@ -368,8 +397,15 @@ static void motor_init(void) {
     }
 }
 
+void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin) {
+    if (GPIO_Pin == SW2_Pin) {
+        wdg_pause = 1U;
+    }
+}
+
 void App_TasksInit(void) {
     backup_init();
+    reboot_count_init();
     reset_cause = reset_cause_text();
     AppCounters_Init();
     UartProtocol_Init();
@@ -387,7 +423,12 @@ void App_TasksInit(void) {
     i2c_failed = (imu_status != HAL_OK) ? 1U : 0U;
     bias_init();
     time_init();
-    if (imu_status != HAL_OK) {
+    selftest_clock = (SystemCoreClock == 168000000U) ? 1U : 0U;
+    selftest_rtc = (hrtc.State == HAL_RTC_STATE_READY) ? 1U : 0U;
+    selftest_iwdg = (hiwdg.Instance == IWDG) ? 1U : 0U;
+    comm_heartbeat_tick = xTaskGetTickCount();
+    status_heartbeat_tick = comm_heartbeat_tick;
+    if (imu_status != HAL_OK || selftest_clock == 0U || selftest_rtc == 0U || selftest_iwdg == 0U) {
         led_anomaly = 1U;
     }
 
@@ -444,7 +485,19 @@ void App_TaskControl(void const* argument) {
 
     for (;;) {
         uint32_t start_cycles = DWT->CYCCNT;
-        HAL_IWDG_Refresh(&hiwdg);
+        if (wdg_pause == 0U && control_fault == 0U) {
+            HAL_IWDG_Refresh(&hiwdg);
+        }
+
+        uint32_t now_tick = xTaskGetTickCount();
+        task_fault =
+            ((now_tick - comm_heartbeat_tick) > 20U || (now_tick - status_heartbeat_tick) > 200U)
+                ? 1U
+                : 0U;
+        comm_fault = ((int32_t)(comm_error_until - now_tick) > 0) ? 1U : 0U;
+        if (task_fault != 0U) {
+            fault_latched |= 0x20U;
+        }
 
         Mpu6050Data sample;
         UartProtocolSensor sim_frame;
@@ -499,6 +552,9 @@ void App_TaskControl(void const* argument) {
             attitude = Attitude_GetEuler();
             imu_read_us = imu_data.read_us;
         }
+        if (i2c_failed != 0U) {
+            fault_latched |= 0x08U;
+        }
 
         UartProtocolSetpoint setpoint;
         uint8_t setpoint_valid = UartProtocol_GetSetpoint(&setpoint);
@@ -514,6 +570,12 @@ void App_TaskControl(void const* argument) {
         if (control_mode == 0U && calibration_valid == 0U) {
             fault = 1U;
         }
+        if (selftest_clock == 0U || selftest_rtc == 0U || selftest_iwdg == 0U || pwm_ok == 0U) {
+            fault = 1U;
+        }
+        if (task_fault != 0U || comm_fault != 0U || control_fault != 0U) {
+            fault = 1U;
+        }
 
         FlightState previous_state = flight.state;
         FlightFsm_Update(
@@ -527,6 +589,9 @@ void App_TaskControl(void const* argument) {
         );
         if (flight.state != previous_state) {
             state_log_push(flight.state);
+        }
+        if (previous_state == FLIGHT_FAILSAFE && flight.state == FLIGHT_DISARMED) {
+            fault_latched = 0U;
         }
 
         float thrust_d = 0.0f;
@@ -553,6 +618,11 @@ void App_TaskControl(void const* argument) {
         }
         Motor_SetPulseUs(pwm_us);
         control_time_100us = compute_control_time(start_cycles);
+        control_fault = (control_time_100us > 40U) ? 1U : 0U;
+        if (control_fault != 0U) {
+            control_overrun_count++;
+            fault_latched |= 0x20U;
+        }
 
         UartProtocol_SendTelemetry(pwm_us, control_mode, status_flags(), control_time_100us);
         AppCounters_Increment(APP_COUNTER_FAST);
@@ -563,10 +633,18 @@ void App_TaskControl(void const* argument) {
 void App_TaskComm(void const* argument) {
     (void)argument;
     TickType_t last_wake = xTaskGetTickCount();
+    UartProtocolStats last_stats = {0};
 
     for (;;) {
         UartProtocol_Process();
         UartProtocol_ProcessTx();
+        UartProtocolStats stats = UartProtocol_GetStats();
+        if (stats.checksum_error != last_stats.checksum_error ||
+            stats.overflow != last_stats.overflow || stats.tx_drop != last_stats.tx_drop) {
+            comm_error_until = xTaskGetTickCount() + 1000U;
+        }
+        last_stats = stats;
+        comm_heartbeat_tick = xTaskGetTickCount();
         vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(APP_COMM_PERIOD_MS));
     }
 }
@@ -585,6 +663,7 @@ void App_TaskStatus(void const* argument) {
             AppCounters_Increment(APP_COUNTER_SLOW);
             UartProtocol_SendStatus((uint8_t)flight.state, status_flags());
         }
+        status_heartbeat_tick = xTaskGetTickCount();
         vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(APP_STATUS_PERIOD_MS));
     }
 }
@@ -605,15 +684,20 @@ void App_TaskLog(void const* argument) {
             int length = snprintf(
                 line,
                 sizeof(line),
-                "[BOOT] %s rst=%s fw=%s proto=%u imu=%d cal=%u pwm=%u bz=%ld enter main loop\r\n",
+                "[BOOT] %s rst=%s fw=%s proto=%u clk=%u rtc=%u iwdg=%u imu=%u cal=%u "
+                "pwm=%u bz=%ld boot=%lu enter main loop\r\n",
                 time_text,
                 reset_cause,
                 APP_FIRMWARE_VERSION,
                 APP_PROTOCOL_VERSION,
-                (int)imu_status,
+                selftest_clock,
+                selftest_rtc,
+                selftest_iwdg,
+                (imu_status == HAL_OK) ? 1U : 0U,
                 calibration_valid,
                 pwm_ok,
-                bias_z
+                bias_z,
+                (unsigned long)reboot_count
             );
             log_line(line, length);
             booted = 1U;
@@ -680,7 +764,7 @@ void App_TaskLog(void const* argument) {
                 sizeof(line),
                 "[STAT] %s fast=%u slow=%u sec=%u tx=%u rx=%u "
                 "chk=%lu lost=%lu ovf=%lu drop=%lu ierr=%lu "
-                "state=%u pwm=%u/%u/%u/%u "
+                "state=%u pwm=%u/%u/%u/%u tsk=%u cm=%u ovr=%lu "
                 "ax=%ld ay=%ld az=%ld gx=%ld gy=%ld gz=%ld "
                 "r=%ld p=%ld y=%ld us=%lu\r\n",
                 time_text,
@@ -699,6 +783,9 @@ void App_TaskLog(void const* argument) {
                 (unsigned)pwm_us[1],
                 (unsigned)pwm_us[2],
                 (unsigned)pwm_us[3],
+                (unsigned)task_fault,
+                (unsigned)comm_fault,
+                (unsigned long)control_overrun_count,
                 ax_mg,
                 ay_mg,
                 az_mg,
