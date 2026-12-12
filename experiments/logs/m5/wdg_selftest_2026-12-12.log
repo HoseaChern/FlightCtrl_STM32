@@ -1,0 +1,2 @@
+[BOOT] 2000-01-01 00:01:11.000 rst=PIN fw=0.5.0 proto=1 clk=1 rtc=1 iwdg=1 imu=1 cal=1 pwm=1 bz=123 boot=5 enter main loop
+[BOOT] 2000-01-01 00:01:14.000 rst=IWDG fw=0.5.0 proto=1 clk=1 rtc=1 iwdg=1 imu=1 cal=1 pwm=1 bz=123 boot=6 enter main loop

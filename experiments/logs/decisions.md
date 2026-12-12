@@ -138,3 +138,12 @@
 | 改动 | 增加 FORWARD, BACKWARD, TURN_LEFT_FORWARD, TURN_RIGHT_FORWARD, MANUAL; `cmd` 6-9; 状态转移表与函数指针表实现 |
 | 原因 | 四旋翼需要前进, 后退与转向前进; 六轴 IMU 偏航漂移使转向只能作为相对转向, 精度较低 |
 | 影响面 | `docs/design.md` 第 8.1 节, `docs/protocol.md` `cmd`/`state`, `Core/Src/app/control/flight_fsm.c` |
+
+## 2026-12-12 M5 保护项扩展
+
+| 项 | 内容 |
+| --- | --- |
+| 原计划 | 仅 IWDG 复位, 重启计数, 设定超时与启动横幅 |
+| 改动 | 增加 IMU I2C 断连, 任务失活, 控制周期超时, UART 通信错误, 时钟/RTC/IWDG/PWM 启动自检与故障清除后的解除条件 |
+| 原因 | 原计划遗漏运行中 IMU 断连; 任务与执行器链路缺少失活检测; 通信错误只计数而未进入安全状态; 启动横幅未区分各外设自检结果 |
+| 影响面 | `Core/Src/app/app_tasks.c`, `docs/architecture.md` 第 5 节, `docs/protocol.md` flags bit5/bit7, `docs/reproduction.md` 第 6 节 |
