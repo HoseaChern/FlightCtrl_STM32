@@ -1,4 +1,4 @@
-"""Capture serial output for a fixed duration as readable ASCII text."""
+"""Capture complete ASCII log lines from a serial port for a fixed duration."""
 
 import argparse
 import time
@@ -12,19 +12,40 @@ def main() -> int:
     parser.add_argument("--baud", type=int, required=True)
     parser.add_argument("--seconds", type=float, required=True)
     parser.add_argument("--out", required=True)
+    parser.add_argument(
+        "--prefix",
+        default="",
+        help="comma-separated line prefixes to keep, e.g. [BOOT],[STAT],[KEY]",
+    )
+    parser.add_argument(
+        "--dedup", action="store_true", help="drop consecutive duplicate lines"
+    )
     args = parser.parse_args()
 
+    prefixes = tuple(part for part in args.prefix.split(",") if part)
     ser = serial.Serial(args.port, args.baud, timeout=0.2)
     deadline = time.monotonic() + args.seconds
+    buffer = b""
+    last_line = None
     try:
-        with open(args.out, "wb") as f:
+        with open(args.out, "w", encoding="ascii", newline="") as f:
             while time.monotonic() < deadline:
                 data = ser.read(ser.in_waiting or 1)
-                if data:
-                    data = data.replace(b"\x00", b"")
-                    if data:
-                        f.write(data)
-                        f.flush()
+                if not data:
+                    continue
+                buffer += data.replace(b"\x00", b"")
+                while b"\n" in buffer:
+                    raw, buffer = buffer.split(b"\n", 1)
+                    text = raw.decode("ascii", errors="ignore").strip("\r")
+                    if not text:
+                        continue
+                    if prefixes and not text.startswith(prefixes):
+                        continue
+                    if args.dedup and text == last_line:
+                        continue
+                    f.write(text + "\r\n")
+                    f.flush()
+                    last_line = text
     finally:
         ser.close()
     return 0

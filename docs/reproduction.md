@@ -167,7 +167,7 @@ python3 tools/protocol_check.py --port "$DEV_HIL" --baud "$BAUD_HIL" --frames 10
 #### 4.1.1 采集预检
 
 ```bash
-python3 tools/serial_capture.py --port "$DEV_LOG" --baud "$BAUD_LOG" --seconds 6 --out experiments/run/m3_link_probe.log
+python3 tools/serial_capture.py --port "$DEV_LOG" --baud "$BAUD_LOG" --seconds 6 --out experiments/run/m3_link_probe.log --prefix '[BOOT],[STAT],[KEY]' --dedup
 grep -c '^\[STAT\]' experiments/run/m3_link_probe.log
 ```
 
@@ -178,7 +178,7 @@ grep -c '^\[STAT\]' experiments/run/m3_link_probe.log
 采集 60 s:
 
 ```bash
-python3 tools/serial_capture.py --port "$DEV_LOG" --baud "$BAUD_LOG" --seconds 60 --out experiments/run/m3_keys.log
+python3 tools/serial_capture.py --port "$DEV_LOG" --baud "$BAUD_LOG" --seconds 60 --out experiments/run/m3_keys.log --prefix '[BOOT],[STAT],[KEY]' --dedup
 ```
 
 采集期间依次按下并松开 SW1, SW3, SW2 各一次, 每次保持约 0.5 s. SW2 当前只记录事件, 停狗在 M5 验证.
