@@ -18,6 +18,10 @@
 #include "app/app_config.h"
 #include "app/app_counters.h"
 #include "app/control/attitude.h"
+#include "app/control/flight_fsm.h"
+#include "app/control/mixer.h"
+#include "app/control/pid.h"
+#include "app/drivers/motor.h"
 #include "app/drivers/mpu6050.h"
 #include "app/protocol/uart_protocol.h"
 #include "i2c.h"
@@ -37,8 +41,12 @@
 #define APP_KEY_DEBOUNCE_SAMPLES 2U
 #define APP_EVENT_QUEUE_SIZE 8U
 #define APP_LOG_LINE 320U
+#define APP_STATE_QUEUE_SIZE 8U
 #define APP_TIME_MAGIC 0x5A5AU
 #define APP_BIAS_MAGIC 0xB1A5U
+#define APP_IMU_FAIL_TIMEOUT_MS 20U
+#define APP_SETPOINT_TIMEOUT_MS 100U
+#define APP_SIM_TIMEOUT_MS 100U
 
 typedef struct {
     uint8_t key;
@@ -62,6 +70,19 @@ static Mpu6050Data imu_data;
 static AttitudeEuler attitude;
 static uint32_t imu_read_us;
 static HAL_StatusTypeDef imu_status;
+static FlightFsm flight;
+static Pid pid_roll;
+static Pid pid_pitch;
+static Pid pid_yaw;
+static MixerOutput mixer_output;
+static uint16_t pwm_us[4] = {1000U, 1000U, 1000U, 1000U};
+static uint8_t control_mode;
+static uint8_t sensor_timeout;
+static uint8_t setpoint_timeout;
+static uint8_t i2c_failed;
+static uint8_t sim_active;
+static uint32_t imu_fail_ms;
+static uint16_t control_time_100us;
 
 static volatile uint8_t led_anomaly;
 static uint8_t key_stable[APP_KEY_COUNT];
@@ -74,6 +95,10 @@ static uint32_t imu_error_count;
 static AppKeyEvent event_queue[APP_EVENT_QUEUE_SIZE];
 static volatile uint8_t event_head;
 static volatile uint8_t event_tail;
+
+static FlightState state_queue[APP_STATE_QUEUE_SIZE];
+static volatile uint8_t state_head;
+static volatile uint8_t state_tail;
 
 osThreadDef(Task_Control, App_TaskControl, osPriorityRealtime, 0, APP_STACK_CONTROL_WORDS);
 osThreadDef(Task_Comm, App_TaskComm, osPriorityHigh, 0, APP_STACK_COMM_WORDS);
@@ -127,6 +152,24 @@ static uint8_t event_pop(AppKeyEvent* event) {
     return 1U;
 }
 
+static void state_log_push(FlightState state) {
+    uint8_t next = (uint8_t)((state_head + 1U) % APP_STATE_QUEUE_SIZE);
+    if (next == state_tail) {
+        return;
+    }
+    state_queue[state_head] = state;
+    state_head = next;
+}
+
+static uint8_t state_log_pop(FlightState* state) {
+    if (state_head == state_tail) {
+        return 0U;
+    }
+    *state = state_queue[state_tail];
+    state_tail = (uint8_t)((state_tail + 1U) % APP_STATE_QUEUE_SIZE);
+    return 1U;
+}
+
 static void keys_init(void) {
     event_head = 0U;
     event_tail = 0U;
@@ -158,7 +201,9 @@ static void keys_scan(void) {
 
 static void led_update(uint32_t status_ticks) {
     static uint32_t led_ticks;
-    uint32_t half = (led_anomaly != 0U) ? 5U : 10U;
+    uint8_t fault = (led_anomaly != 0U) || (sensor_timeout != 0U) || (setpoint_timeout != 0U) ||
+                    (i2c_failed != 0U);
+    uint32_t half = (fault != 0U) ? 5U : 10U;
     led_ticks += status_ticks;
     if (led_ticks >= half) {
         led_ticks = 0U;
@@ -168,7 +213,16 @@ static void led_update(uint32_t status_ticks) {
 
 static uint8_t status_flags(void) {
     uint8_t flags = 0U;
-    if (imu_status != HAL_OK) {
+    if (sensor_timeout != 0U) {
+        flags |= 0x01U;
+    }
+    if (setpoint_timeout != 0U) {
+        flags |= 0x02U;
+    }
+    if (mixer_output.saturated != 0U) {
+        flags |= 0x04U;
+    }
+    if (i2c_failed != 0U) {
         flags |= 0x08U;
     }
     if (led_anomaly != 0U) {
@@ -306,17 +360,10 @@ static void i2c_bus_pullup(void) {
     HAL_GPIO_Init(GPIOB, &gpio);
 }
 
-static void pwm_idle_init(void) {
-    pwm_ok = 1U;
-    __HAL_TIM_SET_COMPARE(&htim4, TIM_CHANNEL_1, 500U);
-    __HAL_TIM_SET_COMPARE(&htim4, TIM_CHANNEL_2, 500U);
-    __HAL_TIM_SET_COMPARE(&htim4, TIM_CHANNEL_3, 500U);
-    __HAL_TIM_SET_COMPARE(&htim4, TIM_CHANNEL_4, 500U);
-    if (HAL_TIM_PWM_Start(&htim4, TIM_CHANNEL_1) != HAL_OK ||
-        HAL_TIM_PWM_Start(&htim4, TIM_CHANNEL_2) != HAL_OK ||
-        HAL_TIM_PWM_Start(&htim4, TIM_CHANNEL_3) != HAL_OK ||
-        HAL_TIM_PWM_Start(&htim4, TIM_CHANNEL_4) != HAL_OK) {
-        pwm_ok = 0U;
+static void motor_init(void) {
+    Motor_Init();
+    pwm_ok = Motor_IsReady();
+    if (pwm_ok == 0U) {
         led_anomaly = 1U;
     }
 }
@@ -327,10 +374,17 @@ void App_TasksInit(void) {
     AppCounters_Init();
     UartProtocol_Init();
     Attitude_Init();
+    FlightFsm_Init(&flight);
+    Pid_Init(&pid_roll, 0.4f, 2.0f, 0.0f, 0.2f, 1.5f);
+    Pid_Init(&pid_pitch, 0.4f, 2.0f, 0.0f, 0.2f, 1.5f);
+    Pid_Init(&pid_yaw, 0.8f, 4.0f, 0.0f, 0.03f, 0.2f);
     keys_init();
+    state_head = 0U;
+    state_tail = 0U;
     i2c_bus_pullup();
-    pwm_idle_init();
+    motor_init();
     imu_status = MPU6050_Init(&hi2c1);
+    i2c_failed = (imu_status != HAL_OK) ? 1U : 0U;
     bias_init();
     time_init();
     if (imu_status != HAL_OK) {
@@ -348,32 +402,159 @@ void App_TasksInit(void) {
     configASSERT(log_handle != NULL);
 }
 
+static float control_clamp(float value, float limit) {
+    if (value > limit) {
+        return limit;
+    }
+    if (value < -limit) {
+        return -limit;
+    }
+    return value;
+}
+
+static float angle_rate_setpoint(float target, float measured) {
+    return control_clamp(4.0f * Attitude_WrapPi(target - measured), 3.5f);
+}
+
+static uint16_t compute_control_time(uint32_t start_cycles) {
+    uint32_t cycles = DWT->CYCCNT - start_cycles;
+    return (uint16_t)(((uint64_t)cycles * 10000ULL) / SystemCoreClock);
+}
+
+static uint8_t flight_active(void) {
+    switch (flight.state) {
+    case FLIGHT_TAKEOFF:
+    case FLIGHT_HOVER:
+    case FLIGHT_FORWARD:
+    case FLIGHT_BACKWARD:
+    case FLIGHT_TURN_LEFT_FORWARD:
+    case FLIGHT_TURN_RIGHT_FORWARD:
+    case FLIGHT_LAND:
+    case FLIGHT_MANUAL:
+        return 1U;
+    default:
+        return 0U;
+    }
+}
+
 void App_TaskControl(void const* argument) {
     (void)argument;
     TickType_t last_wake = xTaskGetTickCount();
+    const float dt = (float)APP_CONTROL_PERIOD_MS / 1000.0f;
 
     for (;;) {
+        uint32_t start_cycles = DWT->CYCCNT;
         HAL_IWDG_Refresh(&hiwdg);
-        if (MPU6050_Read(&hi2c1, &imu_data) == HAL_OK) {
-            float acc_norm = sqrtf(
-                imu_data.ax * imu_data.ax + imu_data.ay * imu_data.ay + imu_data.az * imu_data.az
-            );
-            if (acc_norm < 1.0f) {
-                imu_status = HAL_ERROR;
-                imu_error_count++;
-            } else {
-                const float accel[3] = {imu_data.ax, imu_data.ay, imu_data.az};
-                const float gyro[3] = {imu_data.gx, imu_data.gy, imu_data.gz};
-                Attitude_Update(accel, gyro, (float)APP_CONTROL_PERIOD_MS / 1000.0f);
-                attitude = Attitude_GetEuler();
-                imu_read_us = imu_data.read_us;
-                imu_status = HAL_OK;
-            }
+
+        Mpu6050Data sample;
+        UartProtocolSensor sim_frame;
+        uint8_t sensor_valid = 0U;
+        if (UartProtocol_SimReady() != 0U && UartProtocol_GetSensor(&sim_frame) != 0U) {
+            const int16_t raw[6] = {
+                sim_frame.ax,
+                sim_frame.ay,
+                sim_frame.az,
+                sim_frame.gx,
+                sim_frame.gy,
+                sim_frame.gz,
+            };
+            MPU6050_ConvertRaw(raw, 0U, &sample);
+            sample.read_us = 0U;
+            control_mode = 1U;
+            sim_active = 1U;
+            sensor_timeout = 0U;
+            sensor_valid = 1U;
+            imu_status = HAL_OK;
+            i2c_failed = 0U;
+            imu_fail_ms = 0U;
         } else {
-            imu_status = HAL_ERROR;
-            imu_error_count++;
+            control_mode = 0U;
+            if (sim_active != 0U && UartProtocol_GetSensorAgeMs() >= APP_SIM_TIMEOUT_MS) {
+                sensor_timeout = 1U;
+            }
+
+            if (MPU6050_Read(&hi2c1, &sample) == HAL_OK) {
+                float acc_norm =
+                    sqrtf(sample.ax * sample.ax + sample.ay * sample.ay + sample.az * sample.az);
+                if (acc_norm >= 1.0f) {
+                    sensor_valid = 1U;
+                    imu_status = HAL_OK;
+                    i2c_failed = 0U;
+                    imu_fail_ms = 0U;
+                }
+            }
+            if (sensor_valid == 0U) {
+                imu_fail_ms += APP_CONTROL_PERIOD_MS;
+                imu_status = HAL_ERROR;
+                i2c_failed = 1U;
+                imu_error_count++;
+            }
         }
-        UartProtocol_SendTelemetry(status_flags());
+
+        if (sensor_valid != 0U) {
+            imu_data = sample;
+            const float accel[3] = {imu_data.ax, imu_data.ay, imu_data.az};
+            const float gyro[3] = {imu_data.gx, imu_data.gy, imu_data.gz};
+            Attitude_Update(accel, gyro, dt);
+            attitude = Attitude_GetEuler();
+            imu_read_us = imu_data.read_us;
+        }
+
+        UartProtocolSetpoint setpoint;
+        uint8_t setpoint_valid = UartProtocol_GetSetpoint(&setpoint);
+        if (UartProtocol_GetSetpointAgeMs() >= APP_SETPOINT_TIMEOUT_MS) {
+            setpoint_valid = 0U;
+        }
+        setpoint_timeout = (flight.state != FLIGHT_DISARMED && setpoint_valid == 0U) ? 1U : 0U;
+
+        uint8_t fault = 0U;
+        if (control_mode == 0U && imu_fail_ms >= APP_IMU_FAIL_TIMEOUT_MS) {
+            fault = 1U;
+        }
+        if (control_mode == 0U && calibration_valid == 0U) {
+            fault = 1U;
+        }
+
+        FlightState previous_state = flight.state;
+        FlightFsm_Update(
+            &flight,
+            (setpoint_valid != 0U) ? setpoint.cmd : 0U,
+            &setpoint,
+            setpoint_valid,
+            fault,
+            attitude.yaw,
+            dt
+        );
+        if (flight.state != previous_state) {
+            state_log_push(flight.state);
+        }
+
+        float thrust_d = 0.0f;
+        float tau_x = 0.0f;
+        float tau_y = 0.0f;
+        float tau_z = 0.0f;
+        if (sensor_valid != 0U && fault == 0U && flight_active() != 0U) {
+            float roll_rate_d = angle_rate_setpoint(flight.out.roll_d, attitude.roll);
+            float pitch_rate_d = angle_rate_setpoint(flight.out.pitch_d, attitude.pitch);
+            float yaw_rate_d = angle_rate_setpoint(flight.out.yaw_d, attitude.yaw);
+            tau_x = Pid_Update(&pid_roll, roll_rate_d, imu_data.gx, dt);
+            tau_y = Pid_Update(&pid_pitch, pitch_rate_d, imu_data.gy, dt);
+            tau_z = Pid_Update(&pid_yaw, yaw_rate_d, imu_data.gz, dt);
+            thrust_d = Mixer_ThrottleToThrust(flight.out.throttle_us);
+        } else {
+            Pid_Reset(&pid_roll);
+            Pid_Reset(&pid_pitch);
+            Pid_Reset(&pid_yaw);
+        }
+
+        Mixer_Mix(thrust_d, tau_x, tau_y, tau_z, &mixer_output);
+        for (uint32_t i = 0U; i < 4U; i++) {
+            pwm_us[i] = (uint16_t)lroundf(Mixer_ThrustToPulse(mixer_output.thrust[i]));
+        }
+        Motor_SetPulseUs(pwm_us);
+        control_time_100us = compute_control_time(start_cycles);
+
+        UartProtocol_SendTelemetry(pwm_us, control_mode, status_flags(), control_time_100us);
         AppCounters_Increment(APP_COUNTER_FAST);
         vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(APP_CONTROL_PERIOD_MS));
     }
@@ -402,7 +583,7 @@ void App_TaskStatus(void const* argument) {
         if (slow_divider >= APP_SLOW_DIVIDER) {
             slow_divider = 0U;
             AppCounters_Increment(APP_COUNTER_SLOW);
-            UartProtocol_SendStatus(0U, status_flags());
+            UartProtocol_SendStatus((uint8_t)flight.state, status_flags());
         }
         vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(APP_STATUS_PERIOD_MS));
     }
@@ -469,6 +650,18 @@ void App_TaskLog(void const* argument) {
             log_line(line, length);
         }
 
+        FlightState logged_state;
+        while (state_log_pop(&logged_state) != 0U) {
+            int length = snprintf(
+                line,
+                sizeof(line),
+                "[FSM] %s %s\r\n",
+                time_text,
+                FlightFsm_StateName(logged_state)
+            );
+            log_line(line, length);
+        }
+
         AppCounters_Increment(APP_COUNTER_SECOND);
         summary_divider++;
         if (summary_divider >= APP_SUMMARY_DIVIDER) {
@@ -487,6 +680,7 @@ void App_TaskLog(void const* argument) {
                 sizeof(line),
                 "[STAT] %s fast=%u slow=%u sec=%u tx=%u rx=%u "
                 "chk=%lu lost=%lu ovf=%lu drop=%lu ierr=%lu "
+                "state=%u pwm=%u/%u/%u/%u "
                 "ax=%ld ay=%ld az=%ld gx=%ld gy=%ld gz=%ld "
                 "r=%ld p=%ld y=%ld us=%lu\r\n",
                 time_text,
@@ -500,6 +694,11 @@ void App_TaskLog(void const* argument) {
                 (unsigned long)stats.overflow,
                 (unsigned long)stats.tx_drop,
                 (unsigned long)imu_error_count,
+                (unsigned)flight.state,
+                (unsigned)pwm_us[0],
+                (unsigned)pwm_us[1],
+                (unsigned)pwm_us[2],
+                (unsigned)pwm_us[3],
                 ax_mg,
                 ay_mg,
                 az_mg,

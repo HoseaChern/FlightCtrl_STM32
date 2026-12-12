@@ -8,7 +8,7 @@
 
 static AttitudeEuler euler;
 
-static float wrap_pi(float angle) {
+float Attitude_WrapPi(float angle) {
     while (angle > ATTITUDE_PI) {
         angle -= 2.0f * ATTITUDE_PI;
     }
@@ -37,8 +37,8 @@ void Attitude_Update(const float accel[3], const float gyro[3], float dt) {
     float theta = euler.pitch;
 
     if (acc_norm > 1.0f) {
-        float phi_acc = atan2f(ay, az);
-        float theta_acc = atan2f(-ax, sqrtf(ay * ay + az * az));
+        float phi_acc = atan2f(-ay, -az);
+        float theta_acc = atan2f(ax, sqrtf(ay * ay + az * az));
         float alpha = ATTITUDE_TAU_S / (ATTITUDE_TAU_S + dt);
         float sin_phi = sinf(phi);
         float cos_phi = cosf(phi);
@@ -57,7 +57,7 @@ void Attitude_Update(const float accel[3], const float gyro[3], float dt) {
 
         float cos_theta = cosf(theta);
         float yaw_dot = (q * sinf(phi) + r * cosf(phi)) / cos_theta;
-        euler.yaw = wrap_pi(euler.yaw + yaw_dot * dt);
+        euler.yaw = Attitude_WrapPi(euler.yaw + yaw_dot * dt);
     }
 
     euler.roll = phi;

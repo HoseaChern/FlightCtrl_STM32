@@ -19,6 +19,7 @@ typedef struct {
 
 HAL_StatusTypeDef MPU6050_Init(I2C_HandleTypeDef* hi2c);
 HAL_StatusTypeDef MPU6050_Read(I2C_HandleTypeDef* hi2c, Mpu6050Data* data);
+void MPU6050_ConvertRaw(const int16_t raw[6], uint8_t apply_bias, Mpu6050Data* data);
 uint8_t MPU6050_GetWhoAmI(void);
 float MPU6050_GetGyroBiasZ(void);
 void MPU6050_SetGyroBiasRaw(const int16_t raw[3]);

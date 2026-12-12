@@ -118,21 +118,35 @@ HAL_StatusTypeDef MPU6050_Read(I2C_HandleTypeDef* hi2c, Mpu6050Data* data) {
         return status;
     }
 
-    int16_t ax = (int16_t)be_u16(&raw[0]);
-    int16_t ay = (int16_t)be_u16(&raw[2]);
-    int16_t az = (int16_t)be_u16(&raw[4]);
-    float gx = (float)(int16_t)be_u16(&raw[8]) - gyro_bias[0];
-    float gy = (float)(int16_t)be_u16(&raw[10]) - gyro_bias[1];
-    float gz = (float)(int16_t)be_u16(&raw[12]) - gyro_bias[2];
+    const int16_t values[6] = {
+        (int16_t)be_u16(&raw[0]),
+        (int16_t)be_u16(&raw[2]),
+        (int16_t)be_u16(&raw[4]),
+        (int16_t)be_u16(&raw[8]),
+        (int16_t)be_u16(&raw[10]),
+        (int16_t)be_u16(&raw[12]),
+    };
+    MPU6050_ConvertRaw(values, 1U, data);
+    (void)hi2c;
+    return HAL_OK;
+}
 
-    data->ax = (float)ax / MPU6050_ACCEL_LSB_PER_G * MPU6050_GRAVITY;
-    data->ay = (float)ay / MPU6050_ACCEL_LSB_PER_G * MPU6050_GRAVITY;
-    data->az = (float)az / MPU6050_ACCEL_LSB_PER_G * MPU6050_GRAVITY;
+void MPU6050_ConvertRaw(const int16_t raw[6], uint8_t apply_bias, Mpu6050Data* data) {
+    float gx = (float)raw[3];
+    float gy = (float)raw[4];
+    float gz = (float)raw[5];
+    if (apply_bias != 0U) {
+        gx -= gyro_bias[0];
+        gy -= gyro_bias[1];
+        gz -= gyro_bias[2];
+    }
+
+    data->ax = (float)raw[0] / MPU6050_ACCEL_LSB_PER_G * MPU6050_GRAVITY;
+    data->ay = (float)raw[1] / MPU6050_ACCEL_LSB_PER_G * MPU6050_GRAVITY;
+    data->az = (float)raw[2] / MPU6050_ACCEL_LSB_PER_G * MPU6050_GRAVITY;
     data->gx = gx / MPU6050_GYRO_LSB_PER_DPS * MPU6050_DEG_TO_RAD;
     data->gy = gy / MPU6050_GYRO_LSB_PER_DPS * MPU6050_DEG_TO_RAD;
     data->gz = gz / MPU6050_GYRO_LSB_PER_DPS * MPU6050_DEG_TO_RAD;
-    (void)hi2c;
-    return HAL_OK;
 }
 
 uint8_t MPU6050_GetWhoAmI(void) { return who_am_i; }

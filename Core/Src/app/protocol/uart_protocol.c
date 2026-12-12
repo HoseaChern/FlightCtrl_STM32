@@ -20,6 +20,8 @@
 #define UART_RING_MASK (UART_RING_SIZE - 1U)
 #define UART_TX_QUEUE_SIZE 4U
 #define UART_TX_QUEUE_MASK (UART_TX_QUEUE_SIZE - 1U)
+#define UART_SIM_TIMEOUT_MS 100U
+#define UART_SIM_CONFIRM_FRAMES 3U
 
 typedef enum { RX_HEAD1 = 0, RX_HEAD2, RX_LEN, RX_BODY, RX_CHECKSUM } RxState;
 
@@ -48,6 +50,8 @@ static uint8_t last_cnt[4];
 static uint8_t have_last[4];
 static uint8_t tx_cnt;
 static uint8_t status_cnt;
+static uint8_t sensor_streak;
+static uint32_t sensor_last_tick;
 
 static uint16_t rd_u16(const uint8_t* p) {
     return (uint16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8));
@@ -78,25 +82,41 @@ static void dispatch_frame(void) {
     uint8_t id = frame[3];
     uint8_t cnt = frame[4];
     uint8_t slot = 3U;
+    uint32_t now = xTaskGetTickCount();
 
     if (id == UART_PROTO_ID_SENSOR) {
         slot = 1U;
+        taskENTER_CRITICAL();
         sensor.ax = (int16_t)rd_u16(&frame[5]);
         sensor.ay = (int16_t)rd_u16(&frame[7]);
         sensor.az = (int16_t)rd_u16(&frame[9]);
         sensor.gx = (int16_t)rd_u16(&frame[11]);
         sensor.gy = (int16_t)rd_u16(&frame[13]);
         sensor.gz = (int16_t)rd_u16(&frame[15]);
+        sensor.tick = now;
+        taskEXIT_CRITICAL();
+
+        if ((now - sensor_last_tick) > UART_SIM_TIMEOUT_MS) {
+            sensor_streak = 0U;
+        }
+        if (sensor_streak < UART_SIM_CONFIRM_FRAMES) {
+            sensor_streak++;
+        }
+        sensor_last_tick = now;
     } else if (id == UART_PROTO_ID_SETPOINT) {
         slot = 3U;
+        uint8_t cmd = frame[13];
+        if (cmd > 9U) {
+            cmd = 0U;
+        }
+        taskENTER_CRITICAL();
         setpoint.roll_cdeg = (int16_t)rd_u16(&frame[5]);
         setpoint.pitch_cdeg = (int16_t)rd_u16(&frame[7]);
         setpoint.yaw_cdeg = (int16_t)rd_u16(&frame[9]);
         setpoint.throttle_us = rd_u16(&frame[11]);
-        setpoint.cmd = frame[13];
-        if (setpoint.cmd > 5U) {
-            setpoint.cmd = 0U;
-        }
+        setpoint.cmd = cmd;
+        setpoint.tick = now;
+        taskEXIT_CRITICAL();
     } else {
         return;
     }
@@ -261,21 +281,23 @@ void UartProtocol_ProcessTx(void) {
     }
 }
 
-void UartProtocol_SendTelemetry(uint8_t flags) {
+void UartProtocol_SendTelemetry(
+    const uint16_t pwm_us[4], uint8_t mode, uint8_t flags, uint16_t ctrl_time_100us
+) {
     uint8_t frame[UART_PROTO_FRAME_LEN];
     frame[0] = UART_PROTO_HEAD1;
     frame[1] = UART_PROTO_HEAD2;
     frame[2] = UART_PROTO_FRAME_LEN;
     frame[3] = UART_PROTO_ID_TELEMETRY;
     frame[4] = tx_cnt++;
-    wr_u16(&frame[5], 1000U);
-    wr_u16(&frame[7], 1000U);
-    wr_u16(&frame[9], 1000U);
-    wr_u16(&frame[11], 1000U);
-    frame[13] = 0U;
+    wr_u16(&frame[5], pwm_us[0]);
+    wr_u16(&frame[7], pwm_us[1]);
+    wr_u16(&frame[9], pwm_us[2]);
+    wr_u16(&frame[11], pwm_us[3]);
+    frame[13] = mode;
     frame[14] = flags;
     wr_u16(&frame[15], stats.last_cnt);
-    wr_u16(&frame[17], 0U);
+    wr_u16(&frame[17], ctrl_time_100us);
     tx_finalize(frame);
     tx_enqueue(frame);
 }
@@ -302,9 +324,52 @@ void UartProtocol_SendStatus(uint8_t state, uint8_t flags) {
     tx_enqueue(frame);
 }
 
-void UartProtocol_GetSensor(UartProtocolSensor* out) { *out = sensor; }
+uint8_t UartProtocol_GetSensor(UartProtocolSensor* out) {
+    taskENTER_CRITICAL();
+    *out = sensor;
+    uint32_t tick = sensor.tick;
+    taskEXIT_CRITICAL();
+    return (tick != 0U) ? 1U : 0U;
+}
 
-void UartProtocol_GetSetpoint(UartProtocolSetpoint* out) { *out = setpoint; }
+uint8_t UartProtocol_GetSetpoint(UartProtocolSetpoint* out) {
+    taskENTER_CRITICAL();
+    *out = setpoint;
+    uint32_t tick = setpoint.tick;
+    taskEXIT_CRITICAL();
+    return (tick != 0U) ? 1U : 0U;
+}
+
+uint32_t UartProtocol_GetSensorAgeMs(void) {
+    taskENTER_CRITICAL();
+    uint32_t tick = sensor.tick;
+    taskEXIT_CRITICAL();
+    if (tick == 0U) {
+        return 0xFFFFFFFFU;
+    }
+    return xTaskGetTickCount() - tick;
+}
+
+uint32_t UartProtocol_GetSetpointAgeMs(void) {
+    taskENTER_CRITICAL();
+    uint32_t tick = setpoint.tick;
+    taskEXIT_CRITICAL();
+    if (tick == 0U) {
+        return 0xFFFFFFFFU;
+    }
+    return xTaskGetTickCount() - tick;
+}
+
+uint8_t UartProtocol_SimReady(void) {
+    taskENTER_CRITICAL();
+    uint32_t tick = sensor.tick;
+    uint8_t streak = sensor_streak;
+    taskEXIT_CRITICAL();
+    if (tick == 0U || streak < UART_SIM_CONFIRM_FRAMES) {
+        return 0U;
+    }
+    return ((xTaskGetTickCount() - tick) < UART_SIM_TIMEOUT_MS) ? 1U : 0U;
+}
 
 UartProtocolStats UartProtocol_GetStats(void) { return stats; }
 
