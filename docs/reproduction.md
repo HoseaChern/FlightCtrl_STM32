@@ -11,9 +11,11 @@
 | STM32 框架包 | framework-stm32cubef4 1.28.3 |
 | 工具链 | toolchain-gccarmnoneeabi 1.70201.0 (GCC 7.2.1) |
 | 烧录器 | J-Link |
+| J-Link 命令行工具 | `$HOME/.platformio/packages/tool-jlink/JLinkExe`, 环境变量 `JLINK` |
 | STM32CubeMX | `/opt/STM32CubeMX/STM32CubeMX`, `.zshrc` 别名 `stm32cubemx` |
 | 调试串口 | USB-RS232 转换器, USART1, J6 DB9 |
 | 仿真串口 | USB-TTL 3.3 V 转换器, USART6, J3-9/10 |
+| 串口识别 | `tools/serial_ports.py`, 按 USB VID:PID 选择 |
 | 串口库 | pyserial 3.5 |
 | Gazebo | Gazebo Harmonic |
 
@@ -22,16 +24,17 @@
 ```bash
 export PROJ="$HOME/Documents/PlatformIO_project/EmbeddedSystem_Course_2026/FlightCtrl_STM32"
 export HIL_DIR="$HOME/Documents/PlatformIO_project/EmbeddedSystem_Course_2026/FlightCtrl_Gazebo"
-export DEV_HIL="/dev/ttyUSB1"
-export DEV_LOG="/dev/ttyUSB0"
 export BAUD_HIL=921600
 export BAUD_LOG=115200
+export JLINK="$HOME/.platformio/packages/tool-jlink/JLinkExe"
 cd "$PROJ"
 python3 -c "import serial" 2>/dev/null || python3 -m pip install --user pyserial==3.5
+export DEV_LOG=$(python3 tools/serial_ports.py log)
+export DEV_HIL=$(python3 tools/serial_ports.py hil)
 git status --short
 ```
 
-`DEV_HIL` 为 USART6 的 3.3 V TTL 转换器. `DEV_LOG` 为 USART1 的 USB-RS232 转换器. 每次实验前 `git status --short` 为空.
+`DEV_LOG` 由 USB VID:PID `0403:6001` (FTDI FT232R, USART1 的 USB-RS232) 识别, `DEV_HIL` 由 `10c4:ea60` (CP210x, USART6 的 3.3 V TTL) 识别. `ttyUSB` 编号随 USB 枚举顺序变化, 不使用固定编号. 每次实验前 `git status --short` 为空.
 
 ## 1. M0 工程骨架与调度
 
@@ -141,24 +144,38 @@ python3 tools/serial_capture.py --port "$DEV_LOG" --baud "$BAUD_LOG" --seconds 6
 mkdir -p experiments/run
 pio run 2>&1 | tee experiments/run/m3_build.log
 pio run -t upload
-python3 tools/serial_capture.py --port "$DEV_LOG" --baud "$BAUD_LOG" --seconds 60 --out experiments/run/m3_uart.log
+```
+
+先让开发板断电. 启动采集后再上电, 以记录无前缀的 `rst=POR` 启动横幅:
+
+```bash
+python3 tools/serial_capture.py --port "$DEV_LOG" --baud "$BAUD_LOG" --seconds 100 --out experiments/run/m3_boot_keys.log --prefix '[BOOT],[STAT],[KEY]' --dedup
+```
+
+采集期间依次执行:
+
+1. 给开发板上电.
+2. 上电约 10 s 后, 按下并松开 SW1, SW3, SW2 各一次, 每次保持约 0.5 s.
+3. 按键完成约 10 s 后, 按一次 RESET 键.
+
+协议检查:
+
+```bash
 python3 tools/protocol_check.py --port "$DEV_HIL" --baud "$BAUD_HIL" --frames 1000 2>&1 | tee experiments/run/m3_protocol.log
 ```
 
-产物: `experiments/run/m3_*`; 代码位于 `Core/Src/app/app_tasks.c`, `Core/Src/app/protocol/` 与新增的计数器模块.
-
-采集期间依次按下并松开 SW1 与 SW3 各一次. SW2 的停狗功能在 M5 验收, 不在本阶段触发.
+产物: `experiments/run/m3_build.log`, `experiments/run/m3_boot_keys.log`, `experiments/run/m3_protocol.log`; 代码位于 `Core/Src/app/app_tasks.c`, `Core/Src/app/protocol/` 与新增的计数器模块. SW2 的停狗功能在 M5 验收, 不在本阶段触发.
 
 验收:
 
 1. `experiments/run/m3_build.log` 最后一行包含 `SUCCESS`.
-2. `experiments/run/m3_uart.log` 首行包含复位原因, RTC 时间, 固件版本, 协议版本, 自检结果, 标定状态, PWM 状态与零偏, 并含进入主循环提示.
-3. 每 5 s 一行汇总, 包含秒循环计数, 快循环计数, 慢循环计数, 发送计数, 接收计数, MPU6050 原始六轴与故障计数; 五个运行计数均在 0-9999.
-4. SW1 与 SW3 的按下与抬起各出现一行事件日志.
+2. `experiments/run/m3_boot_keys.log` 含 `rst=POR` 与 `rst=PIN` 两条启动横幅; 每条包含 RTC 时间, 固件版本, 协议版本, 自检结果, 标定状态, PWM 状态与零偏, 并含进入主循环提示.
+3. 每 5 s 一行汇总, 包含秒循环计数, 快循环计数, 慢循环计数, 发送计数, 接收计数, MPU6050 原始六轴与故障计数; 五个运行计数均在 0-9999, 且 `tx=fast+slow`.
+4. SW1, SW3 与 SW2 的按下与抬起各出现一行事件日志.
 5. LED1 正常 1 Hz 与 SW1 异常 2 Hz 已确认, 不作单独记录.
 6. `experiments/run/m3_protocol.log` 中 `0x04` 平均帧间隔为 $100\ \text{ms} \pm 10\ \text{ms}$, 计数值与 USART1 汇总一致.
-7. 拔掉 MPU6050 后复位或上电, `0x04` 的 flags bit3 为 `0x08`, bit6 为 `0x40`; 四路 PWM 保持 1000.
-8. 首次上电完成标定并写入非易失区; 复位后启动横幅显示标定有效, 零偏与首次记录一致 (容差 5%).
+7. 开发板断电, 拔掉 MPU6050 全部四根线后上电, `0x04` 的 flags 为 `0x58`; 恢复接线并上电后回到 `0x00`. 四路 PWM 在两种状态下均保持 1000.
+8. 启动横幅两次 `bz` 差值不超过 5%, 且 `cal=1`.
 
 ### 4.1 硬件操作验证
 
@@ -173,24 +190,22 @@ grep -c '^\[STAT\]' experiments/run/m3_link_probe.log
 
 预期 6 s 内出现 1-2 行 `[STAT]`, 或 0 行后接一行启动横幅. 若出现数十行以上重复片段, 确认使用的是当前采集工具, 并重新采集.
 
-#### 4.1.2 SW1/SW3 按键
+#### 4.1.2 SW1/SW3/SW2 按键
 
-采集 60 s:
+在 M3 上电后的 100 s 采集窗口内, 依次按下并松开 SW1, SW3, SW2 各一次, 每次保持约 0.5 s. 采集结束后提取按键事件:
 
 ```bash
-python3 tools/serial_capture.py --port "$DEV_LOG" --baud "$BAUD_LOG" --seconds 60 --out experiments/run/m3_keys.log --prefix '[BOOT],[STAT],[KEY]' --dedup
+grep '^\[KEY\]' experiments/run/m3_boot_keys.log
 ```
 
-采集期间依次按下并松开 SW1, SW3, SW2 各一次, 每次保持约 0.5 s. SW2 当前只记录事件, 停狗在 M5 验证.
-
-预期 `experiments/run/m3_keys.log` 中每个按键各出现两行:
+预期每个按键各出现两行:
 
 ```text
 [KEY] <时间戳> SW1 press
 [KEY] <时间戳> SW1 release
 ```
 
-LED1 正常 1 Hz, 按 SW1 后 2 Hz, 已确认, 不作单独记录.
+按下与抬起的时间差应约等于保持时长, 不应为同一时刻. LED1 正常 1 Hz, 按 SW1 后 2 Hz, 已确认, 不作单独记录.
 
 用 `0x04` 交叉核对异常标志:
 
@@ -204,56 +219,73 @@ python3 tools/protocol_check.py --port "$DEV_HIL" --baud "$BAUD_HIL" --frames 20
 
 三个状态使用不同协议日志文件, 禁止覆盖. 自检状态用 `0x04` flags 核对, 不依赖 USART1; 正常时 bit3 与 bit6 均为 0, IMU 读取失败时 bit3 为 `0x08`, 标定无效时 bit6 为 `0x40`.
 
-- 传感器连接, 烧录并运行:
+- 开发板断电, 拔掉 MPU6050 全部四根线, 目视确认插头离开排针, 再上电. 不能在上电后拔线: 运行期断开只置 bit3, 不置 bit6, 不能验证上电自检.
 
 ```bash
-pio run -t upload
-python3 tools/protocol_check.py --port "$DEV_HIL" --baud "$BAUD_HIL" --frames 200 2>&1 | tee experiments/run/m3_selftest_connected_protocol.log
-```
-
-预期 `status_flags` 的 bit3 与 bit6 均为 0.
-
-- 断电, 断开 MPU6050 的 VCC 与 SCL/SDA, 保留 GND. 保持 USART6 适配器供电与接线不变. 重新上电, 用 J-Link 复位一次, 等待 2 s:
-
-```bash
-pio run -t upload
-sleep 2
 ls -l "$DEV_HIL"
 python3 tools/protocol_check.py --port "$DEV_HIL" --baud "$BAUD_HIL" --frames 200 2>&1 | tee experiments/run/m3_selftest_disconnected_protocol.log
+python3 tools/serial_capture.py --port "$DEV_LOG" --baud "$BAUD_LOG" --seconds 8 --out experiments/run/m3_selftest_disconnected_stat.log --prefix '[STAT]' --dedup
 ```
 
 预期:
 
-- `status_flags` bit3 为 `0x08`, bit6 为 `0x40`.
-- PD12-PD15 四路 PWM 均为 $1000\ \mu s$ 怠速.
+- `status_flags` 为 `0x58`: bit3 `0x08` 表示 I2C 失败, bit4 `0x10` 表示异常显示, bit6 `0x40` 表示标定无效.
+- USART1 启动横幅 `imu` 非 0 且 `cal=0`; `[STAT]` 中 `ierr` 与 `fast` 相等, 六轴为 0, `us=0`.
+- PD12-PD15 四路 PWM 均为 $1000\ \mu s$ 怠速; 寄存器检查见第 4.1.5 节.
 
-- 断电, 恢复 MPU6050 接线. 重新上电, 用 J-Link 复位一次, 等待 2 s:
+- 保持断线固件运行, 先启动采集; 采集期间断电, 接回 MPU6050 四根线, 再上电. 日志首行可能是断线会话的最后一条 `[STAT]`, 其后的 `[BOOT]` 才是恢复会话.
 
 ```bash
-pio run -t upload
-sleep 2
+python3 tools/serial_capture.py --port "$DEV_LOG" --baud "$BAUD_LOG" --seconds 25 --out experiments/run/m3_selftest_restored_boot.log --prefix '[BOOT],[STAT]' --dedup
 python3 tools/protocol_check.py --port "$DEV_HIL" --baud "$BAUD_HIL" --frames 200 2>&1 | tee experiments/run/m3_selftest_restored_protocol.log
 ```
 
-预期 `status_flags` bit3 与 bit6 恢复为 0.
+预期 `status_flags` 恢复为 `0x00`, 启动横幅 `imu=0 cal=1`.
 
 若 `received=0` 或 `status_received=0`, 该次自检无效, 不是自检通过. 先确认 `$DEV_HIL` 仍存在, USART6 适配器仍在供电, 再重试; 不要用空的协议日志判定失败.
 
-若 USART1 启动横幅也为空, 先看是否出现 `[BOOT] pre-init`: 该行在调度器启动前输出. 反复出现说明初始化阶段被看门狗复位; 完全不出现说明板卡未运行或 USART1 未连接.
+若 USART1 启动横幅也为空, 同时 USART6 无数据, 说明固件可能在调度器启动前阻塞. 用调试器读取 PC 判断阻塞位置, 并检查 PB6/PB7 是否被拉低; 必要时断电重启释放 I2C 总线. 当前固件不输出 `[BOOT] pre-init`.
 
 #### 4.1.4 标定持久化
 
-1. 传感器正常连接, 首次上电, 记录启动横幅中的 `bz=<整数>`.
-2. 复位或断电重启, 再次记录 `bz`.
+1. `experiments/run/m3_boot_keys.log` 含两条启动横幅: 第一条为 `rst=POR`, 第二条为 `rst=PIN`.
+2. 记录两条横幅中的 `bz=<整数>` 与 `cal`.
 3. 两次 `bz` 差值不超过 5%, 且 `cal=1`.
+4. 断电会丢失备份域, 断电后的 `bz` 来自重新标定, 不能作为持久化判据; 持久化必须用 RESET 键验证.
 
-`bz` 为陀螺 z 轴零偏的原始 LSB, 用于确认备份寄存器标定值被恢复.
+`bz` 为陀螺 z 轴零偏的原始 LSB. 需要时可在第 4.1.5 节读取 `RTC->BKP5R` 低 16 位与 `bz` 对照.
 
-#### 4.1.5 结果归档
+#### 4.1.5 PWM 怠速与备份寄存器检查
 
-1. 通过时只归档 `m3_keys.log` 与 `m3_selftest_disconnected/restored` 两份协议日志, 命名带日期; 连接基线 0x00 与恢复 0x00 重复, 只保留恢复.
-2. 在 `docs/experiments.md` 追加按键, 自检与零偏记录, 在归档索引登记.
-3. 失败时保留 `run/` 日志用于归因, 不复制到 `logs/`.
+使用 J-Link Commander 通过 SWD 读取存储器映射寄存器. 脚本命令含义:
+
+1. `h`: 暂停内核, 保证读取值一致; 暂停时间仅为几条命令, 小于 IWDG 超时 1 s.
+2. `mem 0x40000834,4` 至 `mem 0x40000840,4`: 每次读取 4 字节, 即一个 32 位寄存器. 四个地址分别是 TIM4 的 CCR1, CCR2, CCR3, CCR4.
+3. `mem 0x40002864,4` 与 `mem 0x40002868,4`: 读取 RTC 的 BKP5R 与 BKP6R.
+4. `g`: 恢复运行; `q`: 退出.
+
+`grep '^4000'` 只保留存储器内容行, 去掉 J-Link 连接日志.
+
+```bash
+cat > experiments/run/m3_pwm_idle.jlink <<'EOF'
+h
+mem 0x40000834,4
+mem 0x40000838,4
+mem 0x4000083C,4
+mem 0x40000840,4
+mem 0x40002864,4
+mem 0x40002868,4
+g
+q
+EOF
+"$JLINK" -device STM32F407VE -if SWD -speed 4000 -autoconnect 1 -CommanderScript experiments/run/m3_pwm_idle.jlink 2>&1 | grep '^4000' | tee experiments/run/m3_pwm_idle.log
+```
+
+预期:
+
+- 四条 CCR 行均为 `F4 01 00 00`, 即 `0x000001F4 = 500`. TIM4 计数时钟 500 kHz, 每计数 2 µs, 500 计数对应 $1000\ \mu s$.
+- `40002864` 为 BKP5R, 低 16 位为陀螺 z 零偏原始值 `bz`.
+- `40002868` 为 BKP6R, 应为 `A5 B1 00 00`, 即魔数 `0xB1A5`.
 
 ## 5. M4 控制与混控
 

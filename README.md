@@ -31,7 +31,7 @@
 | 应用层任务 (M0) | 已完成 | 四任务与 LED 心跳, 见 `experiments/logs/m0/uart.log` |
 | 通信协议 (M1) | 已完成 | 2000 帧 0 校验错误, 见 [实验文档](docs/experiments.md) |
 | 姿态估计 (M2) | 已完成 | 600 s 静置滚转/俯仰标准差 0.163°/0.022°; 偏航仅记录 |
-| 基础运行功能 (M3) | 已完成 | 计数器, RTC 持久化, 按键, 自检, 5 s 汇总, `0x04` 10 Hz |
+| 基础运行功能 (M3) | 已完成 | 固件 0.3.3 重做: 计数器, RTC 持久化, 按键, 自检 `0x58`/`0x00`, 5 s 汇总, `0x04` 100 ms |
 | 控制与混控 (M4) | 未开始 | 无 `pid.c`, `mixer.c`, `motor.c` |
 | 故障处理 (M5) | 未开始 | IWDG, RTC, EXTI 已配置, 应用逻辑未实现 |
 | 硬件在环 (M6) | 未开始 | 仓库内无上位机代码 |
@@ -59,6 +59,7 @@ FlightCtrl_STM32/
 ├── Middlewares/             # FreeRTOS 源码
 ├── docs/                    # 硬件, 设计, 协议, 架构, 复现, 实验, 排障与参考
 ├── experiments/logs/        # 只读实验归档
+├── tools/                   # 串口采集, 协议检查与串口识别
 ├── FlightCtrl_STM32.ioc     # CubeMX 工程配置
 ├── platformio.ini           # PlatformIO 构建入口
 ├── add_fpu_link_flags.py    # 硬浮点链接参数
