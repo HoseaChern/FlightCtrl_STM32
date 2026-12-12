@@ -1,0 +1,2 @@
+[STAT] 2000-01-01 00:01:34.585 fast=8801 slow=940 sec=95 tx=9741 rx=200 chk=0 lost=0 ovf=0 drop=0 ierr=0 ax=-923 ay=-123 az=343 gx=-3792 gy=-2948 gz=-7182 r=-27420 p=65378 y=-54830 us=390
+[STAT] 2000-01-01 00:01:39.585 fast=9801 slow=990 sec=100 tx=791 rx=400 chk=0 lost=1 ovf=0 drop=0 ierr=0 ax=-923 ay=-125 az=344 gx=-3792 gy=-2888 gz=-7304 r=-27391 p=65363 y=-116056 us=390
