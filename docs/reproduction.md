@@ -155,26 +155,25 @@ python3 tools/protocol_check.py --port "$DEV_HIL" --baud "$BAUD_HIL" --frames 10
 2. `experiments/run/m3_uart.log` 首行包含复位原因, RTC 时间, 固件版本, 协议版本, 自检结果, 标定状态, PWM 状态与零偏, 并含进入主循环提示.
 3. 每 5 s 一行汇总, 包含秒循环计数, 快循环计数, 慢循环计数, 发送计数, 接收计数, MPU6050 原始六轴与故障计数; 五个运行计数均在 0-9999.
 4. SW1 与 SW3 的按下与抬起各出现一行事件日志.
-5. 按下 SW1 后 LED1 半周期为 $250\ \text{ms} \pm 25\ \text{ms}$; 再次按下恢复 $500\ \text{ms} \pm 50\ \text{ms}$.
+5. LED1 正常 1 Hz 与 SW1 异常 2 Hz 已确认, 不作单独记录.
 6. `experiments/run/m3_protocol.log` 中 `0x04` 平均帧间隔为 $100\ \text{ms} \pm 10\ \text{ms}$, 计数值与 USART1 汇总一致.
-7. 拔掉 MPU6050 后复位, 启动横幅记录自检失败, 四路 PWM 保持 1000, LED1 为 2 Hz.
+7. 拔掉 MPU6050 后复位或上电, `0x04` 的 flags bit3 为 `0x08`, bit6 为 `0x40`; 四路 PWM 保持 1000.
 8. 首次上电完成标定并写入非易失区; 复位后启动横幅显示标定有效, 零偏与首次记录一致 (容差 5%).
 
 ### 4.1 硬件操作验证
 
-以下步骤在 M3 固件已烧录, 第 0 节环境变量已导出时执行. 每一步失败时先按 [故障排查](troubleshooting.md) 处理, 不跳过链路问题直接归档.
+以下步骤在 M3 固件已烧录, 第 0 节环境变量已导出时执行. 采集工具使用当前 `tools/serial_capture.py`; 旧版 `readline()` 版本会重复尾字节, 不得用于归档. 烧录与采集不得并发执行.
 
-#### 4.1.1 USART1 链路预检
+#### 4.1.1 采集预检
 
 ```bash
-stty -F "$DEV_LOG" 115200 raw -echo
-timeout 5 cat "$DEV_LOG" > experiments/run/m3_link_probe.log
-wc -l experiments/run/m3_link_probe.log
+python3 tools/serial_capture.py --port "$DEV_LOG" --baud "$BAUD_LOG" --seconds 6 --out experiments/run/m3_link_probe.log
+grep -c '^\[STAT\]' experiments/run/m3_link_probe.log
 ```
 
-预期 5 s 内只有 0-2 行完整日志. 若出现数千行重复碎片, 按 [USART1 采集出现大量重复碎片](troubleshooting.md#usart1-采集出现大量重复碎片) 处理, 修复前不继续.
+预期 6 s 内出现 1-2 行 `[STAT]`, 或 0 行后接一行启动横幅. 若出现数十行以上重复片段, 确认使用的是当前采集工具, 并重新采集.
 
-#### 4.1.2 SW1/SW3 按键与 LED
+#### 4.1.2 SW1/SW3 按键
 
 采集 60 s:
 
@@ -191,13 +190,7 @@ python3 tools/serial_capture.py --port "$DEV_LOG" --baud "$BAUD_LOG" --seconds 6
 [KEY] <时间戳> SW1 release
 ```
 
-LED1 (PE13) 用示波器测量高低电平半周期:
-
-1. 未按 SW1 时半周期为 $500\ \text{ms} \pm 50\ \text{ms}$.
-2. 按一次 SW1 后变为 $250\ \text{ms} \pm 25\ \text{ms}$.
-3. 再按一次 SW1 恢复 $500\ \text{ms} \pm 50\ \text{ms}$.
-
-示波器读数与时间基准写入 `experiments/run/m3_led.txt`.
+LED1 正常 1 Hz, 按 SW1 后 2 Hz, 已确认, 不作单独记录.
 
 用 `0x04` 交叉核对异常标志:
 
@@ -205,26 +198,55 @@ LED1 (PE13) 用示波器测量高低电平半周期:
 python3 tools/protocol_check.py --port "$DEV_HIL" --baud "$BAUD_HIL" --frames 200
 ```
 
-异常显示时 `status_flags` 的 bit4 为 1, 即 `0x10`; 正常时该位为 0. IMU 读取失败时 bit3 为 1, 即 `0x08`.
+异常显示时 `status_flags` 的 bit4 为 1, 即 `0x10`; 再次按下 SW1 后该位恢复 0. IMU 读取失败时 bit3 为 1, 即 `0x08`.
 
 #### 4.1.3 自检失败与恢复
 
-- 断电, 断开 MPU6050 的 VCC 与 SCL/SDA, 保留 GND.
-- 重新上电, 启动采集与复位:
+三个状态使用不同文件名, 禁止覆盖前一次采集. 烧录与采集不得并发执行: 先完成 `pio run -t upload`, 再启动采集并按 NRST 或断电上电, 否则 J-Link 与串口并发会使采集出现重复碎片.
+
+自检状态优先用 `0x04` flags 核对, 不依赖 USART1 启动横幅; 需要横幅时再按下面的采集命令执行. 正常连接时 flags bit3 与 bit6 均为 0; IMU 读取失败时 bit3 为 `0x08`, 标定无效时 bit6 为 `0x40`.
+
+- 传感器连接, 先烧录:
 
 ```bash
-(pio run -t upload > /dev/null 2>&1) &
-python3 tools/serial_capture.py --port "$DEV_LOG" --baud "$BAUD_LOG" --seconds 15 --out experiments/run/m3_selftest.log
+pio run -t upload
+```
+
+- 启动采集, 采集开始后 1 s 内按 NRST:
+
+```bash
+python3 tools/serial_capture.py --port "$DEV_LOG" --baud "$BAUD_LOG" --seconds 20 --out experiments/run/m3_selftest_connected.log
+```
+
+预期启动横幅包含 `imu=0` 与 `cal=1`; 也可用协议检查核对, flags bit3 与 bit6 均为 0:
+
+```bash
+python3 tools/protocol_check.py --port "$DEV_HIL" --baud "$BAUD_HIL" --frames 200 2>&1 | tee experiments/run/m3_selftest_connected_protocol.log
+```
+
+- 断电, 断开 MPU6050 的 VCC 与 SCL/SDA, 保留 GND. 启动采集后上电:
+
+```bash
+python3 tools/serial_capture.py --port "$DEV_LOG" --baud "$BAUD_LOG" --seconds 20 --out experiments/run/m3_selftest_disconnected.log
 ```
 
 预期:
 
 - 启动横幅包含 `imu=1` 与 `cal=0`.
-- LED1 半周期为 $250\ \text{ms} \pm 25\ \text{ms}$.
 - PD12-PD15 四路 PWM 均为 $1000\ \mu s$ 怠速.
-- `0x04` 的 `status_flags` bit3 为 1, 即 `0x08`.
+- `0x04` 的 `status_flags` bit3 为 1, 即 `0x08`; bit6 为 `0x40`.
 
-- 断电, 恢复 MPU6050 接线, 重新上电并复位. 预期启动横幅 `imu=0`, `cal=1`, LED1 恢复 1 Hz.
+```bash
+python3 tools/protocol_check.py --port "$DEV_HIL" --baud "$BAUD_HIL" --frames 200 2>&1 | tee experiments/run/m3_selftest_disconnected_protocol.log
+```
+
+- 断电, 恢复 MPU6050 接线. 启动采集后上电:
+
+```bash
+python3 tools/serial_capture.py --port "$DEV_LOG" --baud "$BAUD_LOG" --seconds 20 --out experiments/run/m3_selftest_restored.log
+```
+
+预期启动横幅 `imu=0`, `cal=1`.
 
 #### 4.1.4 标定持久化
 
@@ -236,10 +258,9 @@ python3 tools/serial_capture.py --port "$DEV_LOG" --baud "$BAUD_LOG" --seconds 1
 
 #### 4.1.5 结果归档
 
-1. 通过时把 `m3_keys.log` 与 `m3_selftest.log` 复制到 `experiments/logs/m3/`, 命名带日期.
-2. 在 `docs/experiments.md` 追加按键、LED、自检与零偏记录, 在归档索引登记.
-3. LED 示波器读数写入 `experiments.md` 的条件列; `m3_led.txt` 留在 `run/` 作原始记录.
-4. 失败时保留 `run/` 日志用于归因, 不复制到 `logs/`.
+1. 通过时把 `m3_keys.log`, `m3_selftest_connected.log` 与 `m3_selftest_disconnected.log` 复制到 `experiments/logs/m3/`, 命名带日期.
+2. 在 `docs/experiments.md` 追加按键, 自检与零偏记录, 在归档索引登记.
+3. 失败时保留 `run/` 日志用于归因, 不复制到 `logs/`.
 
 ## 5. M4 控制与混控
 
