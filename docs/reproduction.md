@@ -508,7 +508,7 @@ pio run 2>&1 | tee experiments/run/m7_build.log
 pio run -t upload
 ```
 
-烧录后按 `FlightCtrl_Gazebo` 仓库 `docs/reproduction.md` 的 M7 一节启动连续运行, 由该仓库记录延迟与状态.
+烧录后按 `FlightCtrl_Gazebo` 仓库 `docs/reproduction.md` 的 M7 一节启动 Gazebo 与串口键盘, 操作者按 `1` 起飞, `0` 进入手动并修油门保持 HOVER, 由该仓库记录延迟与状态.
 
 验收:
 

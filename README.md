@@ -46,7 +46,7 @@
 | 控制与混控 (M4) | 进行中 | 函数指针 FSM, PID, 混控与电机映射已实现; 台架状态迁移与 M7 HIL 悬停通过; 滚转阶跃稳态 11.45°, 超调 63.5%, 需调参 |
 | 故障处理 (M5) | 进行中 | SW2 停狗, 重启计数, 任务失活, 控制超时, 通信错误与启动自检已实现并台架验证 |
 | HIL 框架构建 (M6) | 已完成 | 框架位于 `FlightCtrl_Gazebo` 仓库, 构建, 世界加载与桥接自检通过 |
-| 硬件在环与冻结 (M7) | 已完成 | 连续闭环 600 s 无复位, 延迟上界 4.97 ms, `lost=0`; 结果与阶跃/频率响应见 `FlightCtrl_Gazebo` 仓库 `docs/experiments.md` |
+| 硬件在环与冻结 (M7) | 已完成 | 经串口键盘保持 HOVER 连续 600 s 无复位, 延迟上界 4.97 ms, `lost=0`; 结果与阶跃/频率响应见 `FlightCtrl_Gazebo` 仓库 `docs/experiments.md` |
 
 阶段与验收见 [复现文档](docs/reproduction.md).
 
