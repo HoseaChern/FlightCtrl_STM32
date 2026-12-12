@@ -1,0 +1,26 @@
+[BOOT] 2000-01-01 00:00:00.585 rst=POR fw=0.3.3 proto=1 imu=0 cal=1 pwm=1 bz=123 enter main loop
+[KEY] 2000-01-01 00:00:02.937 SW1 press
+[KEY] 2000-01-01 00:00:03.437 SW1 release
+[STAT] 2000-01-01 00:00:04.585 fast=801 slow=40 sec=5 tx=841 rx=0 chk=0 lost=0 ovf=0 drop=0 ierr=0 ax=-915 ay=-118 az=373 gx=-3742 gy=-2824 gz=-7284 r=-24619 p=63840 y=-43758 us=390
+[KEY] 2000-01-01 00:00:05.335 SW3 press
+[KEY] 2000-01-01 00:00:05.988 SW3 release
+[KEY] 2000-01-01 00:00:08.187 SW2 press
+[KEY] 2000-01-01 00:00:08.835 SW2 release
+[STAT] 2000-01-01 00:00:09.585 fast=1801 slow=90 sec=10 tx=1891 rx=0 chk=0 lost=0 ovf=0 drop=0 ierr=0 ax=-912 ay=-115 az=373 gx=-3803 gy=-2946 gz=-7162 r=-24705 p=63883 y=-104640 us=390
+[STAT] 2000-01-01 00:00:14.585 fast=2801 slow=140 sec=15 tx=2941 rx=0 chk=0 lost=0 ovf=0 drop=0 ierr=0 ax=-912 ay=-116 az=379 gx=-3925 gy=-2885 gz=-7466 r=-24709 p=63906 y=-165788 us=390
+[STAT] 2000-01-01 00:00:19.585 fast=3801 slow=190 sec=20 tx=3991 rx=0 chk=0 lost=0 ovf=0 drop=0 ierr=0 ax=-912 ay=-122 az=374 gx=-3742 gy=-2763 gz=-7527 r=-25331 p=63818 y=133750 us=390
+[BOOT] 2000-01-01 00:00:19.000 rst=PIN fw=0.3.3 proto=1 imu=0 cal=1 pwm=1 bz=123 enter main loop
+[STAT] 2000-01-01 00:00:23.000 fast=801 slow=40 sec=5 tx=841 rx=0 chk=0 lost=0 ovf=0 drop=0 ierr=0 ax=-913 ay=-119 az=374 gx=-3720 gy=-2866 gz=-7256 r=-25159 p=63820 y=-43746 us=390
+[STAT] 2000-01-01 00:00:28.000 fast=1801 slow=90 sec=10 tx=1891 rx=0 chk=0 lost=0 ovf=0 drop=0 ierr=0 ax=-915 ay=-124 az=379 gx=-3720 gy=-2866 gz=-7256 r=-25254 p=63839 y=-103807 us=390
+[STAT] 2000-01-01 00:00:33.000 fast=2801 slow=140 sec=15 tx=2941 rx=0 chk=0 lost=0 ovf=0 drop=0 ierr=0 ax=-911 ay=-122 az=375 gx=-3780 gy=-2866 gz=-7378 r=-25295 p=63867 y=-163803 us=390
+[STAT] 2000-01-01 00:00:38.000 fast=3801 slow=190 sec=20 tx=3991 rx=0 chk=0 lost=0 ovf=0 drop=0 ierr=0 ax=-913 ay=-122 az=378 gx=-3598 gy=-2866 gz=-6890 r=-25346 p=63832 y=136243 us=390
+[STAT] 2000-01-01 00:00:43.000 fast=4801 slow=240 sec=25 tx=5041 rx=0 chk=0 lost=0 ovf=0 drop=0 ierr=0 ax=-913 ay=-125 az=375 gx=-3720 gy=-2805 gz=-7317 r=-25348 p=63827 y=76260 us=390
+[STAT] 2000-01-01 00:00:48.000 fast=5801 slow=290 sec=30 tx=6091 rx=0 chk=0 lost=0 ovf=0 drop=0 ierr=0 ax=-912 ay=-122 az=374 gx=-3659 gy=-2866 gz=-7134 r=-25363 p=63833 y=16370 us=390
+[STAT] 2000-01-01 00:00:53.000 fast=6801 slow=340 sec=35 tx=7141 rx=0 chk=0 lost=0 ovf=0 drop=0 ierr=0 ax=-913 ay=-123 az=375 gx=-3659 gy=-2866 gz=-6951 r=-25395 p=63827 y=-43546 us=390
+[STAT] 2000-01-01 00:00:58.000 fast=7801 slow=390 sec=40 tx=8191 rx=0 chk=0 lost=0 ovf=0 drop=0 ierr=0 ax=-915 ay=-121 az=375 gx=-3720 gy=-2927 gz=-7012 r=-25422 p=63830 y=-103424 us=390
+[STAT] 2000-01-01 00:01:03.000 fast=8801 slow=440 sec=45 tx=9241 rx=0 chk=0 lost=0 ovf=0 drop=0 ierr=0 ax=-914 ay=-123 az=372 gx=-3659 gy=-2866 gz=-7073 r=-25444 p=63834 y=-163301 us=390
+[STAT] 2000-01-01 00:01:08.000 fast=9801 slow=490 sec=50 tx=291 rx=0 chk=0 lost=0 ovf=0 drop=0 ierr=0 ax=-914 ay=-124 az=375 gx=-3720 gy=-2927 gz=-7256 r=-25436 p=63826 y=136899 us=390
+[STAT] 2000-01-01 00:01:13.000 fast=801 slow=540 sec=55 tx=1341 rx=0 chk=0 lost=0 ovf=0 drop=0 ierr=0 ax=-915 ay=-124 az=372 gx=-3720 gy=-2927 gz=-7256 r=-25446 p=63815 y=77095 us=390
+[STAT] 2000-01-01 00:01:18.000 fast=1801 slow=590 sec=60 tx=2391 rx=0 chk=0 lost=0 ovf=0 drop=0 ierr=0 ax=-912 ay=-123 az=377 gx=-3659 gy=-2866 gz=-7073 r=-25431 p=63803 y=17340 us=390
+[STAT] 2000-01-01 00:01:23.000 fast=2801 slow=640 sec=65 tx=3441 rx=0 chk=0 lost=0 ovf=0 drop=0 ierr=0 ax=-913 ay=-123 az=376 gx=-3659 gy=-2927 gz=-7134 r=-25458 p=63823 y=-42444 us=390
+[STAT] 2000-01-01 00:01:28.000 fast=3801 slow=690 sec=70 tx=4491 rx=0 chk=0 lost=0 ovf=0 drop=0 ierr=0 ax=-911 ay=-127 az=373 gx=-3780 gy=-2866 gz=-7256 r=-25459 p=63823 y=-102227 us=390

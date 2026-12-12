@@ -1,0 +1,2 @@
+[STAT] 2000-01-01 00:00:04.000 fast=801 slow=40 sec=5 tx=841 rx=200 chk=0 lost=0 ovf=0 drop=0 ierr=801 ax=0 ay=0 az=0 gx=0 gy=0 gz=0 r=0 p=0 y=0 us=0
+[STAT] 2000-01-01 00:00:09.000 fast=1801 slow=90 sec=10 tx=1891 rx=200 chk=0 lost=0 ovf=0 drop=0 ierr=1801 ax=0 ay=0 az=0 gx=0 gy=0 gz=0 r=0 p=0 y=0 us=0

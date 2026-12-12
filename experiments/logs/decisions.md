@@ -75,3 +75,30 @@
 | 改动 | 改用 J3-14 PB6 SCL 与 J3-5 PB7 SDA; 实现 MPU6050 读取与互补滤波; 增加陀螺零偏标定 |
 | 原因 | PB8/PB9 固定连接板载 24C02, 不引出; PB6/PB7 在 J3 可用, 但需禁用 CAN2/DCMI 并使用模块上拉 |
 | 影响面 | 滚转/俯仰标准差约 0.03°, 通过; 偏航漂移约 -7.5°/s, 未通过; 需检查 z 轴零偏或确认静置 |
+
+## 2026-12-12 M3 串口映射
+
+| 项 | 内容 |
+| --- | --- |
+| 原计划 | 按 `DEV_LOG=/dev/ttyUSB0`, `DEV_HIL=/dev/ttyUSB1` 固定编号选择串口 |
+| 改动 | 增加 `tools/serial_ports.py`, 按 USB VID:PID 解析: `0403:6001` (FTDI FT232R) 为 `DEV_LOG`, `10c4:ea60` (CP210x) 为 `DEV_HIL`; 复现文档用该命令计算设备路径 |
+| 原因 | 重新插拔后 `ttyUSB0` 与 `ttyUSB1` 顺序颠倒; USB VID:PID 不随枚举顺序变化 |
+| 影响面 | `tools/serial_ports.py`, `docs/reproduction.md` 第 0 节, M3 采集与协议检查命令 |
+
+## 2026-12-12 M3 断线自检与标定判据
+
+| 项 | 内容 |
+| --- | --- |
+| 原计划 | 断线后复位或上电即得到 `0x58`; 复位或断电均可验证 `bz` |
+| 改动 | 断线自检改为断电后拔掉四根线再上电; 标定持久化改用 RESET 键 |
+| 原因 | 上电后再拔线只置 bit3, 得到 `0x08`; 上电前断线才置 bit4 与 bit6, 得到 `0x58`; 断电丢失备份域, 断电后的 `bz` 来自重新标定 |
+| 影响面 | `docs/reproduction.md` 第 4.1.3 与 4.1.4 节, `docs/experiments.md` M3 行 |
+
+## 2026-12-12 M3 按键时间戳
+
+| 项 | 内容 |
+| --- | --- |
+| 原计划 | 按键事件在 `Task_Log` 输出时取 RTC 时间戳, `Task_Status` 只负责入队 |
+| 改动 | `Task_Status` 在消抖确认时读取 RTC 日期时间字段并入队, `Task_Log` 负责格式化; 固件版本 0.3.0 -> 0.3.3 |
+| 原因 | `Task_Log` 周期 1 s, 同一秒内入队的按下与抬起共用同一时间戳; 若在 `Task_Status` 内调用 `snprintf`, 其 512 B 栈会溢出并触发 IWDG 复位, 故只入队整型字段 |
+| 影响面 | `Core/Src/app/app_tasks.c`, `Core/Inc/app/app_config.h`, 固件 RAM 19088 B 与 Flash 34176 B, M3 按键日志 |
