@@ -570,6 +570,8 @@ markdownlint-cli2 "**/*.md" 2>&1 | tee experiments/run/m7_markdownlint.log
 ```bash
 clang-format --dry-run --Werror Core/Src/app/**/*.c Core/Inc/app/**/*.h
 pio run -t compiledb
+ruff check tools
+ruff format --check tools
 mkdir -p experiments/run
 gcc -std=c11 -Wall -Wextra -I Core/Inc tests/host/test_m4.c Core/Src/app/control/pid.c Core/Src/app/control/mixer.c Core/Src/app/control/flight_fsm.c -lm -o experiments/run/test_m4
 experiments/run/test_m4 2>&1 | tee experiments/run/m4_unit_test.log
