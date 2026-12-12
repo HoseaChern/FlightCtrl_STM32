@@ -16,6 +16,10 @@
 12. David Anson. markdownlint rules. <https://github.com/DavidAnson/markdownlint/blob/main/doc/Rules.md>. 用于文档检查判据.
 13. 浩普电子. STM32F407VET6 开发板原理图, 图页 `407VET6-8720.Sch`, 2022-05-07. 随板附带 PDF, SHA-256 `fb7ed0fd455fd1049b963153702bc6dc516475c9668d7a33051568124bf5099f`. 用于电源, 引脚, 接插件与板载外设定义.
 
+14. PX4. Controller Diagrams. <https://docs.px4.io/main/en/flight_stack/controller_diagrams.html>. 用于位置, 速度, 姿态与角速度级联结构.
+15. T. Lee, M. Leok, N. H. McClamroch. Geometric tracking control of a quadrotor UAV on SE(3). IEEE CDC, 2010. <https://doi.org/10.1109/CDC.2010.5717652>. 用于姿态误差与力矩的几何描述.
+16. PX4. Multicopter PID Tuning Guide (Manual/Basic). <https://docs.px4.io/main/en/config_mc/pid_tuning_guide_multicopter_basic>. 用于级联 PID 的调参与带宽约束.
+
 ## 访问校验说明
 
 1. 对 ST 官方站点与 TDK 站点的脚本请求返回 567 或 503, 链接为官方地址, 未能用自动请求校验内容可用性. 使用前在浏览器中确认文件版本.

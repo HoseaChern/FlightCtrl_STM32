@@ -119,8 +119,9 @@ static void dispatch_frame(void) {
     } else if (id == UART_PROTO_ID_SETPOINT) {
         slot = 3U;
         taskENTER_CRITICAL();
-        setpoint.vx_cms = (int16_t)rd_u16(&frame[5]);
-        setpoint.vy_cms = (int16_t)rd_u16(&frame[7]);
+        setpoint.dir_north = (int8_t)frame[5];
+        setpoint.dir_east = (int8_t)frame[6];
+        setpoint.speed_cms = rd_u16(&frame[7]);
         setpoint.vz_cms = (int16_t)rd_u16(&frame[9]);
         setpoint.mode = frame[11];
         setpoint.tick = now;

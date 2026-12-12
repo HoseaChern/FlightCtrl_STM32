@@ -73,6 +73,7 @@ static HAL_StatusTypeDef imu_status;
 static FlightFsm flight;
 static Pid pid_roll;
 static float altitude_ref_m;
+static float vertical_integral;
 static Pid pid_pitch;
 static Pid pid_yaw;
 static MixerOutput mixer_output;
@@ -624,23 +625,32 @@ void App_TaskControl(void const* argument) {
                 float vy_cmd = 0.0f;
                 float a_up;
 
+                const float speed = 0.01f * (float)setpoint.speed_cms;
                 if (flight.state == FLIGHT_MANUAL) {
-                    vx_cmd = 0.01f * (float)setpoint.vx_cms;
-                    vy_cmd = 0.01f * (float)setpoint.vy_cms;
-                    a_up = 2.0f * (-0.01f * (float)setpoint.vz_cms - v_up);
+                    vx_cmd = (float)setpoint.dir_north * speed;
+                    vy_cmd = (float)setpoint.dir_east * speed;
+                    const float v_up_cmd = -0.01f * (float)setpoint.vz_cms;
+                    const float error = v_up_cmd - v_up;
+                    vertical_integral = control_clamp(vertical_integral + 1.0f * error * dt, 2.0f);
+                    a_up = 3.0f * error + vertical_integral;
                 } else if (flight.state == FLIGHT_TAKEOFF || flight.state == FLIGHT_HOVER) {
-                    a_up = 1.5f * (altitude_ref_m - h) - 2.0f * v_up;
+                    const float error = altitude_ref_m - h;
+                    vertical_integral = control_clamp(vertical_integral + 1.0f * error * dt, 2.0f);
+                    a_up = 2.0f * error - 3.0f * v_up + vertical_integral;
                 } else if (flight.state == FLIGHT_LAND) {
-                    a_up = 2.0f * (-0.4f - v_up);
-                    if (h < 0.08f) {
+                    const float error = -0.35f - v_up;
+                    vertical_integral = control_clamp(vertical_integral + 1.0f * error * dt, 2.0f);
+                    a_up = 2.5f * error + vertical_integral;
+                    if (h < 0.05f) {
                         a_up = -9.8f;
                     }
                 } else {
+                    vertical_integral = 0.0f;
                     a_up = -2.0f * v_up;
                 }
 
-                const float a_north = 1.5f * (vx_cmd - vx);
-                const float a_east = 1.5f * (vy_cmd - vy);
+                const float a_north = 2.0f * (vx_cmd - vx);
+                const float a_east = 2.0f * (vy_cmd - vy);
                 pitch_d = control_clamp(-a_north / 9.8f, 0.1745f);
                 roll_d = control_clamp(a_east / 9.8f, 0.1745f);
                 throttle_us = 1606.4f + 31.0f * a_up;
@@ -662,6 +672,7 @@ void App_TaskControl(void const* argument) {
             tau_z = Pid_Update(&pid_yaw, yaw_rate_d, imu_data.gz, dt);
             thrust_d = Mixer_ThrottleToThrust(throttle_us);
         } else {
+            vertical_integral = 0.0f;
             Pid_Reset(&pid_roll);
             Pid_Reset(&pid_pitch);
             Pid_Reset(&pid_yaw);

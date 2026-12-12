@@ -16,8 +16,9 @@ typedef struct {
 } UartProtocolSensor;
 
 typedef struct {
-    int16_t vx_cms;
-    int16_t vy_cms;
+    int8_t dir_north;
+    int8_t dir_east;
+    uint16_t speed_cms;
     int16_t vz_cms;
     uint8_t mode;
     uint32_t tick;
