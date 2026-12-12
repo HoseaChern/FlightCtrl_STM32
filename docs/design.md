@@ -386,7 +386,7 @@ static void (*const state_handler_table[FLIGHT_STATE_COUNT])(FlightFsm*, const F
 | FAILSAFE | 1000 | 水平 | `mode=4` 且故障清除 -> DISARMED |
 | MANUAL | 速度/高度外环 | 由速度指令解算姿态 | `mode=2` -> HOVER; `mode=3` -> LAND |
 
-任意飞行状态设定帧超时 100 ms 时进入 FAILSAFE.
+任意飞行状态设定帧超时 100 ms 时进入 FAILSAFE. 触地判定为高度低于 0.05 m, 或垂直速度绝对值小于 0.08 m/s 持续 0.3 s; 后者用于高台着陆.
 
 起飞与降落为时间斜坡, 悬停油门取第 5 节的理论值 $u_h=1606.4\ \mu s$:
 

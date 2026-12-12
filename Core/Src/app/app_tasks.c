@@ -76,6 +76,7 @@ static float altitude_ref_m;
 static float vertical_integral;
 static float velocity_integral_n;
 static float velocity_integral_e;
+static float landing_still_s;
 static Pid pid_pitch;
 static Pid pid_yaw;
 static MixerOutput mixer_output;
@@ -600,6 +601,7 @@ void App_TaskControl(void const* argument) {
         if (flight.state != previous_state) {
             state_log_push(flight.state);
             vertical_integral = 0.0f;
+            landing_still_s = 0.0f;
             velocity_integral_n = 0.0f;
             velocity_integral_e = 0.0f;
             if (flight.state == FLIGHT_TAKEOFF || flight.state == FLIGHT_HOVER) {
@@ -664,6 +666,14 @@ void App_TaskControl(void const* argument) {
                     if (h < 0.05f) {
                         a_up = -9.8f;
                         FlightFsm_Disarm(&flight);
+                    } else if (fabsf(v_up) < 0.08f) {
+                        landing_still_s += dt;
+                        if (landing_still_s > 0.3f) {
+                            a_up = -9.8f;
+                            FlightFsm_Disarm(&flight);
+                        }
+                    } else {
+                        landing_still_s = 0.0f;
                     }
                 } else {
                     vertical_integral = 0.0f;
