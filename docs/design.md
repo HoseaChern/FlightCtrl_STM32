@@ -296,7 +296,14 @@ $u_h=1606.4\ \mu s$ 时 $K_u\approx31\ \mu s/(\text{m}\cdot\text{s}^{-2})$, 与�
 | $K_{vz}$ | 3.0 | 垂直速度阻尼 |
 | $K_{i,z}$ | 1.0 | 垂直积分, 消除配平误差 |
 
-方向与速度在接口层分离: `0x03` 只给 `dir` 与 `speed`, 下位机计算 $v_{n,d}=\mathrm{dir}_n\cdot\mathrm{speed}$, $v_{e,d}=\mathrm{dir}_e\cdot\mathrm{speed}$.
+方向与速度在接口层分离: `0x03` 只给 `dir` 与 `speed`, 下位机按方向单位向量归一化:
+
+$$
+v_{n,d}=\frac{\mathrm{dir}_n}{\lVert \mathrm{dir}\rVert}\mathrm{speed},\qquad
+v_{e,d}=\frac{\mathrm{dir}_e}{\lVert \mathrm{dir}\rVert}\mathrm{speed}
+$$
+
+斜向按键的合速度仍等于 `speed`.
 
 ### 8.1 姿态环
 

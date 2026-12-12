@@ -628,8 +628,13 @@ void App_TaskControl(void const* argument) {
 
                 const float speed = 0.01f * (float)setpoint.speed_cms;
                 if (flight.state == FLIGHT_MANUAL) {
-                    vx_cmd = (float)setpoint.dir_north * speed;
-                    vy_cmd = (float)setpoint.dir_east * speed;
+                    const float dir_n = (float)setpoint.dir_north;
+                    const float dir_e = (float)setpoint.dir_east;
+                    const float norm = sqrtf(dir_n * dir_n + dir_e * dir_e);
+                    if (norm > 0.0f) {
+                        vx_cmd = dir_n / norm * speed;
+                        vy_cmd = dir_e / norm * speed;
+                    }
                     const float v_up_cmd = -0.01f * (float)setpoint.vz_cms;
                     const float error = v_up_cmd - v_up;
                     vertical_integral = control_clamp(vertical_integral + 1.0f * error * dt, 2.0f);
