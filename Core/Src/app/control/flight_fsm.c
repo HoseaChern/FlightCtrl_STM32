@@ -245,10 +245,6 @@ static void state_land(FlightFsm* fsm, const FlightFsmInput* input) {
     fsm->out.pitch_d = 0.0f;
     fsm->out.yaw_d = input->yaw_measured;
     fsm->out.throttle_us = FLIGHT_HOVER_US - (FLIGHT_HOVER_US - 1000.0f) * ratio;
-    if (ratio >= 1.0f) {
-        fsm->state = FLIGHT_DISARMED;
-        fsm->state_time_s = 0.0f;
-    }
 }
 
 static void state_failsafe(FlightFsm* fsm, const FlightFsmInput* input) {
@@ -278,6 +274,11 @@ static const FlightStateHandler state_handler_table[FLIGHT_STATE_COUNT] = {
     [FLIGHT_FAILSAFE] = state_failsafe,
     [FLIGHT_MANUAL] = state_manual,
 };
+
+void FlightFsm_Disarm(FlightFsm* fsm) {
+    fsm->state = FLIGHT_DISARMED;
+    fsm->state_time_s = 0.0f;
+}
 
 void FlightFsm_Init(FlightFsm* fsm) {
     fsm->state = FLIGHT_DISARMED;

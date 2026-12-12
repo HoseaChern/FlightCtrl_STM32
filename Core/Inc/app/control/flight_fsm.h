@@ -59,6 +59,7 @@ struct FlightFsm {
 };
 
 void FlightFsm_Init(FlightFsm* fsm);
+void FlightFsm_Disarm(FlightFsm* fsm);
 void FlightFsm_Update(
     FlightFsm* fsm, uint8_t cmd, const UartProtocolSetpoint* setpoint, uint8_t setpoint_valid,
     uint8_t fault, float yaw_measured, float dt

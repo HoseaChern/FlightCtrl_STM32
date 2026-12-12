@@ -591,6 +591,7 @@ void App_TaskControl(void const* argument) {
         );
         if (flight.state != previous_state) {
             state_log_push(flight.state);
+            vertical_integral = 0.0f;
             if (flight.state == FLIGHT_TAKEOFF || flight.state == FLIGHT_HOVER) {
                 UartProtocolPose pose_entry;
                 if (UartProtocol_GetPose(&pose_entry) != 0U) {
@@ -633,7 +634,10 @@ void App_TaskControl(void const* argument) {
                     const float error = v_up_cmd - v_up;
                     vertical_integral = control_clamp(vertical_integral + 1.0f * error * dt, 2.0f);
                     a_up = 3.0f * error + vertical_integral;
-                } else if (flight.state == FLIGHT_TAKEOFF || flight.state == FLIGHT_HOVER) {
+                } else if (flight.state == FLIGHT_TAKEOFF) {
+                    const float error = altitude_ref_m - h;
+                    a_up = 2.0f * error - 3.0f * v_up;
+                } else if (flight.state == FLIGHT_HOVER) {
                     const float error = altitude_ref_m - h;
                     vertical_integral = control_clamp(vertical_integral + 1.0f * error * dt, 2.0f);
                     a_up = 2.0f * error - 3.0f * v_up + vertical_integral;
@@ -643,14 +647,15 @@ void App_TaskControl(void const* argument) {
                     a_up = 2.5f * error + vertical_integral;
                     if (h < 0.05f) {
                         a_up = -9.8f;
+                        FlightFsm_Disarm(&flight);
                     }
                 } else {
                     vertical_integral = 0.0f;
                     a_up = -2.0f * v_up;
                 }
 
-                const float a_north = 2.0f * (vx_cmd - vx);
-                const float a_east = 2.0f * (vy_cmd - vy);
+                const float a_north = 0.8f * (vx_cmd - vx);
+                const float a_east = 0.8f * (vy_cmd - vy);
                 pitch_d = control_clamp(-a_north / 9.8f, 0.1745f);
                 roll_d = control_clamp(a_east / 9.8f, 0.1745f);
                 throttle_us = 1606.4f + 31.0f * a_up;
