@@ -128,6 +128,14 @@ def main() -> int:
         print("status_interval_ms_mean=nan")
         print("status_interval_ms_stdev=nan")
 
+    if status:
+        payload = status[-1][2]
+        print(f"status_state={payload[10]}")
+        print(f"status_flags=0x{payload[11]:02x}")
+    else:
+        print("status_state=nan")
+        print("status_flags=nan")
+
     ok = (
         received > 0
         and parser.checksum_errors == 0

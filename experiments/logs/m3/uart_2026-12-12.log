@@ -1,2 +1,2 @@
-[BOOT] 2000-01-01 00:01:08.000 rst=IWDG fw=0.3.0 proto=1 imu=0 cal=1 enter main loop
-[STAT] 2000-01-01 00:01:12.000 fast=801 slow=40 sec=5 tx=841 rx=0 chk=0 lost=0 ovf=0 drop=0 ierr=0 ax=-915 ay=-140 az=367 gx=-3780 gy=-2927 gz=-7256 r=-27823 p=63659 y=-41987 us=390
+[BOOT] 2000-01-01 00:11:34.000 rst=SW fw=0.3.0 proto=1 imu=0 cal=1 pwm=1 bz=124 enter main loop
+[STAT] 2000-01-01 00:11:38.000 fast=801 slow=40 sec=5 tx=841 rx=0 chk=0 lost=0 ovf=0 drop=0 ierr=0 ax=-915 ay=-157 az=357 gx=-3780 gy=-2927 gz=-7317 r=-30565 p=63787 y=-39944 us=390

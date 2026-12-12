@@ -59,6 +59,7 @@ static volatile uint8_t led_anomaly;
 static uint8_t key_stable[APP_KEY_COUNT];
 static uint8_t key_count[APP_KEY_COUNT];
 static uint8_t calibration_valid;
+static uint8_t pwm_ok;
 static const char* reset_cause = "OTHER";
 static uint32_t imu_error_count;
 
@@ -268,6 +269,7 @@ static void log_line(const char* line, int length) {
 }
 
 static void pwm_idle_init(void) {
+    pwm_ok = 1U;
     __HAL_TIM_SET_COMPARE(&htim4, TIM_CHANNEL_1, 500U);
     __HAL_TIM_SET_COMPARE(&htim4, TIM_CHANNEL_2, 500U);
     __HAL_TIM_SET_COMPARE(&htim4, TIM_CHANNEL_3, 500U);
@@ -276,6 +278,7 @@ static void pwm_idle_init(void) {
         HAL_TIM_PWM_Start(&htim4, TIM_CHANNEL_2) != HAL_OK ||
         HAL_TIM_PWM_Start(&htim4, TIM_CHANNEL_3) != HAL_OK ||
         HAL_TIM_PWM_Start(&htim4, TIM_CHANNEL_4) != HAL_OK) {
+        pwm_ok = 0U;
         led_anomaly = 1U;
     }
 }
@@ -370,16 +373,19 @@ void App_TaskLog(void const* argument) {
         timestamp(time_text, sizeof(time_text));
 
         if (booted == 0U) {
+            long bias_z = (long)lroundf(MPU6050_GetGyroBiasZ());
             int length = snprintf(
                 line,
                 sizeof(line),
-                "[BOOT] %s rst=%s fw=%s proto=%u imu=%d cal=%u enter main loop\r\n",
+                "[BOOT] %s rst=%s fw=%s proto=%u imu=%d cal=%u pwm=%u bz=%ld enter main loop\r\n",
                 time_text,
                 reset_cause,
                 APP_FIRMWARE_VERSION,
                 APP_PROTOCOL_VERSION,
                 (int)imu_status,
-                calibration_valid
+                calibration_valid,
+                pwm_ok,
+                bias_z
             );
             log_line(line, length);
             booted = 1U;
