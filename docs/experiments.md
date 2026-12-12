@@ -9,7 +9,8 @@
 3. 数值保留到判据所需精度, 同时记录样本量与统计方式.
 4. 失败批次不删除, 在结果列标注 `失败` 并链接日志.
 5. 任何偏离计划的参数改动写入 `experiments/logs/decisions.md`.
-6. `experiments/logs/m2/*` 中的 `r/p/y` 为毫度 ($10^{-3}\ ^\circ$), 由弧度乘 $57295.7795$ 得到; `us` 为微秒.
+6. HIL 侧的构建, 运行与测量记录归档在 `FlightCtrl_Gazebo` 仓库的 `experiments/`, 本文件不重复登记.
+7. `experiments/logs/m2/*` 中的 `r/p/y` 为毫度 ($10^{-3}\ ^\circ$), 由弧度乘 $57295.7795$ 得到; `us` 为微秒.
 
 ## 2. 预测值
 
@@ -127,9 +128,6 @@ M2 当前凭据包括构建, 60 s 串口与 600 s 静置. 静置采集含 597 �
 | 2026-12-12 | `0.5.0` | M5 通信错误标志 | `flags_or=0x80`, 仅 bit7 置位 | 200 帧损坏校验和 | `logs/m5/comm_error_2026-12-12.log` |
 | 2026-12-12 | `0.5.0` | M5 任务失活注入 | `[1,2,8]`, `flags_or=0x26`, bit5 锁存 | 临时停止 Task_Comm 心跳 | `logs/m5/fault_inject_comm_2026-12-12.log` |
 | 2026-12-12 | `0.5.0` | M5 控制超时注入 | `[1,2,8]`, `flags_or=0x26`, bit5 锁存 | 临时单次忙等 10 ms | `logs/m5/fault_inject_overrun_2026-12-12.log` |
-| 2026-12-12 | `HIL` | M6 工作区构建 | 2 个包构建成功 | `colcon build` | `logs/m6/build_2026-12-12.log` |
-| 2026-12-12 | `HIL` | M6 世界加载 | 100 步完成, 无插件错误 | `gz sim -s -r` | `logs/m6/world_2026-12-12.log` |
-| 2026-12-12 | `HIL` | M6 串口桥接 | 串口打开成功, 921600 | `ros2 run flightctrl_hil serial_bridge` | `logs/m6/bridge_2026-12-12.log` |
 | 待测 | - | 控制任务耗时与抖动 | - | - | - |
 | 待测 | - | 阶跃响应 | - | - | - |
 | 待测 | - | 悬停油门 | - | - | - |
@@ -220,7 +218,4 @@ M5 台架结论:
 | `logs/m5/comm_error_2026-12-12.log` | M5 通信错误标志 | 2026-12-12 |
 | `logs/m5/fault_inject_comm_2026-12-12.log` | M5 任务失活临时注入 | 2026-12-12 |
 | `logs/m5/fault_inject_overrun_2026-12-12.log` | M5 控制超时临时注入 | 2026-12-12 |
-| `logs/m6/build_2026-12-12.log` | M6 HIL 工作区构建 | 2026-12-12 |
-| `logs/m6/world_2026-12-12.log` | M6 Gazebo 世界加载 | 2026-12-12 |
-| `logs/m6/bridge_2026-12-12.log` | M6 串口桥接自检 | 2026-12-12 |
 | `logs/decisions.md` | 决策日志 | 持续追加 |

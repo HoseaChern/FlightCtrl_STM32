@@ -10,6 +10,7 @@
 6. 读 [软件架构](architecture.md), 确认任务划分与资源预算.
 7. 读 [复现文档](reproduction.md), 执行构建, 烧录与台架测试, 并核对阶段验收.
 8. 实测后把数值写入 [实验文档](experiments.md), 命令输出写入 `experiments/run/`; `experiments/logs/` 只放人工决定保留的文件.
+9. HIL 仿真环境的架构与命令见 `FlightCtrl_Gazebo` 仓库的 `docs/`, 本仓库不复制.
 
 ## 文档职责
 
@@ -33,6 +34,7 @@
 3. 模型与控制公式写在 `design.md`, 引脚与电气定义写在 `hardware.md`, 协议定义写在 `protocol.md`, 任务与配置写在 `architecture.md`, 其他文档引用锚点.
 4. 阶段判据只写在 `reproduction.md`, 实验文档按同一判据记录结果.
 5. 机器相关变量 (串口设备, 烧录器, 工作目录) 集中在 `reproduction.md` 的环境一节.
+6. 仿真环境的架构, 命令与 HIL 实测记录只写在 `FlightCtrl_Gazebo` 仓库, 本仓库仅在 `reproduction.md` 的 M6/M7 登记接口判据.
 
 ## 阶段与语态
 

@@ -34,7 +34,7 @@ git status --short
 
 `DEV_LOG` 由 USB VID:PID `0403:6001` (FTDI FT232R, USART1 的 USB-RS232) 识别, `DEV_HIL` 由 `10c4:ea60` (CP210x, USART6 的 3.3 V TTL) 识别. `ttyUSB` 编号随 USB 枚举顺序变化, 不使用固定编号. 每次实验前 `git status --short` 为空.
 
-本文件在下位机工作区根目录执行. 上位机工作区为同级的 `../FlightCtrl_Gazebo`, 只通过 USART6 的 20 字节协议与本工作区耦合: 上位机不实现控制律, 下位机不依赖 Gazebo/ROS. 上位机构建命令见其 `docs/reproduction.md`, M6 只在本文件登记跨工作区验收.
+本文件在 `FlightCtrl_STM32` 仓库根目录执行. 仿真环境由 `FlightCtrl_Gazebo` 仓库提供, 二者只通过 USART6 的 20 字节协议耦合. HIL 的构建, 运行与测量命令见该仓库的 `docs/reproduction.md`; 本文件只保留固件相关命令与判据. 两个仓库的本地目录关系见各自 README.
 
 ## 1. M0 工程骨架与调度
 
@@ -487,60 +487,18 @@ pio run -t upload
 
 ## 7. M6 HIL 框架构建
 
-目的: 建立 Gazebo Harmonic 与 ROS 2 的 HIL 工作区, 完成世界, 模型, 串口桥接与构建. 本阶段只验证框架可构建与可连通, 不做闭环性能验收.
+目的: 确认仿真环境可构建, 且串口链路能与本仓库固件互通.
 
-前置环境: Ubuntu 24.04, ROS 2 Jazzy, Gazebo Harmonic, `ros_gz`, `colcon`.
+M6 的全部命令, 世界, 桥接代码与日志位于 `FlightCtrl_Gazebo` 仓库, 其 `docs/reproduction.md` 为 HIL 命令的唯一来源. 本仓库在本阶段不新增代码, 只做两项确认:
 
-### 7.1 工作区定位与依赖
+1. `pio run` 输出 `SUCCESS`, 固件版本为 0.5.0.
+2. 桥接按 [通信协议](protocol.md) 收发 `0x01`/`0x02`/`0x03`, 校验错误为 0.
 
-上位机工作区与 `PROJ` 同级:
-
-```bash
-export HIL_DIR="$(cd "$PROJ/../FlightCtrl_Gazebo" && pwd)"
-source /opt/ros/jazzy/setup.bash
-ros2 pkg prefix ros_gz_bridge
-gz sim --versions
-```
-
-上位机不实现控制律, 下位机不包含 Gazebo/ROS 头文件. 两者只通过 USART6 的 20 字节协议耦合. 上位机构建与运行的完整命令见同级 `../FlightCtrl_Gazebo/docs/reproduction.md`, 本机构建入口如下.
-
-### 7.2 构建
-
-```bash
-cd "$HIL_DIR"
-colcon build --symlink-install --cmake-args -DCMAKE_EXPORT_COMPILE_COMMANDS=ON 2>&1 | tee "$PROJ/experiments/run/m6_build.log"
-source install/setup.bash
-ros2 pkg list | grep flightctrl_hil
-```
-
-### 7.3 世界加载
-
-```bash
-cd "$HIL_DIR"
-source /opt/ros/jazzy/setup.bash
-source install/setup.bash
-gz sim -s -r src/flightctrl_hil/worlds/flightctrl_hil.sdf --iterations 100 2>&1 | tee "$PROJ/experiments/run/m6_world.log"
-```
-
-### 7.4 串口桥接
-
-```bash
-cd "$HIL_DIR"
-source /opt/ros/jazzy/setup.bash
-source install/setup.bash
-timeout 10 ros2 run flightctrl_hil serial_bridge --ros-args -p port:="$DEV_HIL" -p baud:=921600 2>&1 | tee "$PROJ/experiments/run/m6_bridge.log"
-```
-
-### 7.5 验收
-
-1. `experiments/run/m6_build.log` 中 `colcon build` 成功, `ros2 pkg list` 能列出 `flightctrl_hil`.
-2. `experiments/run/m6_world.log` 中世界加载并完成 100 步, 无插件错误.
-3. `experiments/run/m6_bridge.log` 中串口打开成功, 桥接持续发送 `0x01`, 接收 `0x02`, 校验错误为 0.
-4. 本阶段不验收姿态响应, 端到端延迟与连续运行.
+验收以 `FlightCtrl_Gazebo` 仓库的记录为准, 本仓库不复制其命令, 表格与日志.
 
 ## 8. M7 硬件在环与冻结
 
-目的: Gazebo 硬件在环连续运行, 文档冻结.
+目的: 固件与仿真环境连续闭环 10 min, 测量延迟, 冻结文档.
 
 执行:
 
@@ -548,22 +506,18 @@ timeout 10 ros2 run flightctrl_hil serial_bridge --ros-args -p port:="$DEV_HIL" 
 mkdir -p experiments/run
 pio run 2>&1 | tee experiments/run/m7_build.log
 pio run -t upload
-cd "$HIL_DIR"
-source install/setup.bash
-timeout 600 ros2 launch flightctrl_hil hil.launch.py 2>&1 | tee "$PROJ/experiments/run/m7_hil.log"
-cd "$PROJ"
-markdownlint-cli2 "**/*.md" 2>&1 | tee experiments/run/m7_markdownlint.log
 ```
 
-产物: `experiments/run/m7_*`.
+烧录后按 `FlightCtrl_Gazebo` 仓库 `docs/reproduction.md` 的 M7 一节启动连续运行, 由该仓库记录延迟与状态.
 
 验收:
 
 1. `experiments/run/m7_build.log` 最后一行包含 `SUCCESS`.
-2. `experiments/run/m7_hil.log` 对应连续运行 10 min 无模式切换, 无 IWDG 复位.
-3. 端到端延迟小于 $10\ \text{ms}$.
-4. `experiments/run/m7_markdownlint.log` 中 `0 issues`.
-5. `0x02` 的 `mode=1`, 传感器数据来自 `0x01`.
+2. HIL 记录覆盖 600 s, 无 IWDG 复位, 无意外模式切换.
+3. 闭环延迟小于 $10\ \text{ms}$, 定义与测量见 `FlightCtrl_Gazebo` 仓库.
+4. `0x02` 的 `mode=1`, 传感器数据来自 `0x01`.
+5. 仿真中断后固件在 100 ms 内进入 FAILSAFE.
+6. `markdownlint-cli2 "**/*.md"` 输出 `0 issues`.
 
 ## 9. 静态检查
 

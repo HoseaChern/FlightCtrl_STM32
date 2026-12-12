@@ -1,2 +1,0 @@
-[INFO] [1797065623.064129888] [flightctrl_serial_bridge]: serial bridge opened /dev/ttyUSB1, baud=921600
-[INFO] [1797065632.923913957] [rclcpp]: signal_handler(SIGINT/SIGTERM)
