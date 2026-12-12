@@ -12,10 +12,21 @@
 
 系统边界:
 
-1. 飞控不读取位置, 不实现位置环.
-2. 仿真环境不实现控制律, 只实现物理与传感器模型.
-3. 仿真与实飞共用同一份飞控代码.
+1. 飞控拥有全部控制权: 模式解释, 速度/高度外环, 姿态与角速度环, 混控, PWM 与失效保护.
+2. 仿真环境不实现控制律, 只提供物理, 传感器真值, 位姿与 PWM 施加点.
+3. 仿真与实飞共用同一份飞控代码与同一个 `0x03` 指令接口.
 4. 仿真环境代码不在本仓库内, 本文件只定义其接口与物理契约.
+
+HIL 隔离:
+
+| 数据 | 仿真模式 | 实物模式 |
+| --- | --- | --- |
+| 姿态 | `0x06` 真值 | MPU6050 + 互补滤波 |
+| 位置/速度 | `0x05` 真值 | 无, 外环不运行 |
+| 指令 | `0x03` | `0x03` |
+| 执行器 | `0x02` PWM | TIM4 PWM |
+
+`0x03` 是唯一控制抽象: 上位机只能给方向, 速度幅值与模式, 不能给姿态角, 油门或 PWM. 拔掉串口后固件退回实物模式, 控制链与失效保护不变.
 
 引脚定义, 电平与接插件以 [硬件与引脚定义](hardware.md) 为准.
 
@@ -378,10 +389,10 @@ static void (*const state_handler_table[FLIGHT_STATE_COUNT])(FlightFsm*, const F
 | DISARMED | 1000 | 水平 | `cmd=1` -> TAKEOFF |
 | TAKEOFF | 高度闭环爬升 | 水平 | 2 s 后 -> HOVER |
 | HOVER | 高度保持 | 水平, 偏航跟随测量值 | `mode=0` -> MANUAL; `mode=3` -> LAND; `mode=4` -> DISARMED |
-| FORWARD | $u_h$ | $\theta_d=-10^\circ$ | `cmd=2` -> HOVER; `cmd=7` -> BACKWARD |
-| BACKWARD | $u_h$ | $\theta_d=+10^\circ$ | `cmd=2` -> HOVER; `cmd=6` -> FORWARD |
-| TURN_LEFT_FORWARD | $u_h$ | $\theta_d=-10^\circ$, $\dot\psi_d=-30^\circ/\text{s}$ | `cmd=2` -> HOVER; `cmd=6/7` 退出转向 |
-| TURN_RIGHT_FORWARD | $u_h$ | $\theta_d=-10^\circ$, $\dot\psi_d=+30^\circ/\text{s}$ | `cmd=2` -> HOVER; `cmd=6/7` 退出转向 |
+| FORWARD | 保留枚举, 当前 `0x03` 不产生该事件 | - | - |
+| BACKWARD | 保留枚举, 当前接口不再产生该事件 | - | - |
+| TURN_LEFT_FORWARD | 保留枚举, 当前接口不再产生该事件 | - | - |
+| TURN_RIGHT_FORWARD | 保留枚举, 当前接口不再产生该事件 | - | - |
 | LAND | 由 $u_h$ 线性降至 1000 | 水平 | 到达 1000 后 -> DISARMED |
 | FAILSAFE | 1000 | 水平 | `mode=4` 且故障清除 -> DISARMED |
 | MANUAL | 速度/高度外环 | 由速度指令解算姿态 | `mode=2` -> HOVER; `mode=3` -> LAND |
