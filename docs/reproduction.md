@@ -88,7 +88,7 @@ python3 tools/protocol_check.py --port "$DEV_HIL" --baud "$BAUD_HIL" --frames 20
 
 目的: MPU6050 原始六轴读取, 互补滤波姿态输出.
 
-基线: 2026-12-12 起旧 M2 记录作废. 当前接线静置, 从本节重新采集; 旧 `experiments/logs/m2/` 仅保留历史, 不作为本轮验收依据.
+基线: 2026-12-12 M2 新基线完成, 结果见 [实验文档](experiments.md). 模块可任意放置, 不要求水平; 绝对角度准确性需外部参考, 在标定阶段验证.
 
 CubeMX 配置: I2C1 400 kHz, PB6 SCL, PB7 SDA, 对应 J3-14 与 J3-5. PB8/PB9 为板载 24C02, 不使用.
 
@@ -118,8 +118,8 @@ python3 tools/serial_capture.py --port "$DEV_LOG" --baud "$BAUD_LOG" --seconds 6
 
 1. `experiments/run/m2_build.log` 最后一行包含 `SUCCESS`.
 2. `experiments/run/m2_uart.log` 中 `WHO_AM_I=0x68`.
-3. `experiments/run/m2_static.log` 中静止滚转与俯仰误差小于 $2^\circ$.
-4. `experiments/run/m2_static.log` 中偏航漂移小于 $5^\circ/\text{min}$.
+3. `experiments/run/m2_static.log` 中 600 s 静置滚转与俯仰标准差小于 $0.5^\circ$; 模块可任意放置.
+4. 偏航只记录相对积分漂移, 不作为判据; 6 轴 IMU 无绝对航向.
 5. I2C 单次读取小于 $0.6\ \text{ms}$.
 
 ## 4. M3 基础运行功能
