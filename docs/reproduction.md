@@ -516,7 +516,7 @@ pio run -t upload
 2. HIL 记录覆盖 600 s, 无 IWDG 复位, 无意外模式切换.
 3. 闭环延迟小于 $10\ \text{ms}$, 定义与测量见 `FlightCtrl_Gazebo` 仓库.
 4. `0x02` 的 `mode=1`, 传感器数据来自 `0x01`.
-5. 仿真中断后固件在 100 ms 内进入 FAILSAFE.
+5. 仿真中断后固件在设定超时 100 ms 后进入 FAILSAFE; `0x04` 日志为 1 s 分辨率, 只要求记录到最终状态.
 6. `markdownlint-cli2 "**/*.md"` 输出 `0 issues`.
 
 ## 9. 静态检查
