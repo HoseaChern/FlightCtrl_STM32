@@ -20,18 +20,11 @@
   linkcolor=blue!45!black,
   citecolor=blue!45!black,
   urlcolor=blue!55!black,
-  pdftitle={基于 STM32F407 的四旋翼飞控与硬件在环仿真系统技术报告},
-  pdfauthor={HoseaChern}
+  pdftitle={基于 STM32F407 的四旋翼飞控与硬件在环仿真系统技术报告}
 }
 
-% 公开版直接构建本文件, 使用 GitHub 用户名.
-% 真实署名版编译 report-secrets.tex; 该文件先定义 AuthorRealName, 再 input 本文件.
-\ifdefined\AuthorRealName
-  \newcommand{\ReportAuthor}{\AuthorRealName}
-  \hypersetup{pdfauthor={\AuthorRealName}}
-\else
-  \newcommand{\ReportAuthor}{HoseaChern}
-\fi
+\providecommand{\ReportAuthor}{HoseaChern}
+\hypersetup{pdfauthor={\ReportAuthor}}
 
 \setlength{\emergencystretch}{4em}
 
@@ -45,7 +38,7 @@
 }
 
 \title{基于 STM32F407 的四旋翼飞控与\\硬件在环仿真系统技术报告}
-\author{\ReportAuthor\thanks{\ifdefined\AuthorRealName 课程提交版, 真实署名.\else 公开版署名. 真实姓名保存在未入库的 \texttt{report-secrets.tex}.\fi}}
+\author{\ReportAuthor}
 \date{2026 年 12 月 13 日}
 
 \begin{document}
@@ -58,7 +51,7 @@
 \begin{abstract}
 本报告给出一个以 STM32F407VET6 为核心的四旋翼飞控系统, 以及与其配套的 Gazebo Harmonic 硬件在环 (HIL) 仿真环境. 固件在 FreeRTOS 上运行 200 Hz 姿态控制, 包含 MPU6050 原始数据读取, 互补滤波姿态估计, 串级 PID, X 型混控, 四路 PWM, 飞行状态机, 看门狗与多类失效保护. 上位机以 Gazebo 计算刚体动力学并生成传感器真值, 通过 USART6 的 20 字节定长帧与飞控交换数据, 并把下位机返回的 PWM 施加到旋翼模型. 为改善交互, 在 Gazebo 主窗口内实现了 C++/QML 控制面板, 面板不接触串口与控制律, 通过 Unix socket JSON 与 Python 串口守护进程通信.
 
-报告从需求, 体系结构, 硬件平台, 控制方法, 通信协议, HIL 数据流, 故障处理与控制理论分析等方面展开. 实测结果表明: 固件 RAM 占用 19404 B, Flash 占用 39932 B; 2000 帧协议测试无校验错误, 平均帧间隔 5 ms; 600 s 静置滚转/俯仰标准差为 $0.163^\circ/0.022^\circ$; 600 s HIL 悬停高度 0.80--0.82 m, 标准差 0.003 m, 延迟 0.02--0.04 ms, 无失效保护; 20 项主机单元测试全部通过. 报告同时给出题目要求的覆盖情况, 已知偏差与冻结状态下的工程结论.
+报告从需求, 体系结构, 硬件平台, 控制方法, 通信协议, HIL 数据流, 故障处理与控制理论分析等方面展开. 实测结果表明: 固件 RAM 占用 19404 B, Flash 占用 39932 B; 2000 帧协议测试无校验错误, 平均帧间隔 5 ms; 600 s 静置滚转/俯仰标准差为 $0.163^\circ/0.022^\circ$; 600 s HIL 悬停高度 0.80--0.82 m, 标准差 0.003 m, 延迟 0.02--0.04 ms, 无失效保护; 20 项主机单元测试全部通过. 报告同时给出需求覆盖情况, 已知偏差与冻结状态下的工程结论.
 
 \textbf{关键词}: 四旋翼; STM32F407; FreeRTOS; 串级 PID; 硬件在环; Gazebo; 根轨迹; 稳定裕度
 \end{abstract}
@@ -76,11 +69,11 @@
 
 本工作以 STM32F407VET6 为飞控硬件, 以 Gazebo Harmonic 与 ROS 2 Jazzy 为仿真平台, 构建从固件到被控对象, 再到操作界面的完整链路. 固件仓库为 \texttt{FlightCtrl\_STM32}\footnote{\url{https://github.com/HoseaChern/FlightCtrl_STM32}}, 仿真与上位机仓库为 \texttt{FlightCtrl\_Gazebo}\footnote{\url{https://github.com/HoseaChern/FlightCtrl_Gazebo}}. 两个仓库独立管理, 只通过 USART6 的 20 字节定长帧耦合.
 
-\subsection{设计目标与题目覆盖}
+\subsection{设计目标与需求覆盖}
 
-课程题目分为两部分. 题 1 要求完成 STM32F407 飞控的基础运行软件: 168 MHz 主频与 RTC, 快/慢/秒三级周期, 0--9999 计数器, LED 心跳, 看门狗与 SW2 停狗, USART6 收发, MPU6050 周期读取, USART1 时间戳日志与重启计数. 题 2 要求在此基础上完成姿态闭环, 并通过笔记本上的四旋翼动力学仿真环境与 UART6 构成 HIL 闭环.
+系统需求分为基础运行与控制闭环两部分. 基础运行要求完成 STM32F407 飞控的底层软件: 168 MHz 主频与 RTC, 快/慢/秒三级周期, 0--9999 计数器, LED 心跳, 看门狗与 SW2 停狗, USART6 收发, MPU6050 周期读取, USART1 时间戳日志与重启计数. 控制闭环要求完成姿态闭环, 并通过四旋翼动力学仿真环境与 UART6 构成 HIL 闭环.
 
-本报告覆盖两题的全部必做项. 题 1 的 TF 卡选做项按课程要求不实现; 题 1 的 SW1 异常注入采用 50 ms 轮询而非 EXTI 硬件中断, 属于已记录的实现偏差. 除题目要求外, 还完成了速度/高度外环, 失效保护, 600 s 连续 HIL, 障碍物世界, Qt 控制面板与基于控制理论的分析工具.
+本报告覆盖全部必做功能. TF 卡记录不实现; SW1 异常注入采用 50 ms 轮询而非 EXTI 硬件中断, 属于已记录的实现偏差. 除基本要求外, 还完成了速度/高度外环, 失效保护, 600 s 连续 HIL, 障碍物世界, Qt 控制面板与基于控制理论的分析工具.
 
 \subsection{主要贡献}
 
@@ -100,19 +93,19 @@
 
 \begin{table}[H]
 \centering
-\caption{题目要求与实现对应关系}
+\caption{需求与实现对应关系}
 \label{tab:requirements}
 \begin{tabularx}{\textwidth}{@{}l X l@{}}
 \toprule
 类别 & 要求 & 实现 \\
 \midrule
-题 1 & 168 MHz, RTC, 快/慢/秒周期, 0--9999 计数器 & 已实现 \\
-题 1 & LED 心跳, SW1 异常指示, 看门狗, SW2 停狗 & 已实现, SW1 为轮询 \\
-题 1 & USART6 报文, 接收计数, MPU6050 读取 & 已实现 \\
-题 1 & USART1 启动, 按键, 5 s 汇总与重启计数 & 已实现 \\
-题 1 & TF 卡记录 (选做) & 不实现 \\
-题 2 & 姿态闭环, 垂直起飞, 串口交互 & 已实现并扩展 \\
-题 2 & 仿真连接失败时 LED 异常 & 已实现运行期断链检测 \\
+基础运行 & 168 MHz, RTC, 快/慢/秒周期, 0--9999 计数器 & 已实现 \\
+基础运行 & LED 心跳, SW1 异常指示, 看门狗, SW2 停狗 & 已实现, SW1 为轮询 \\
+基础运行 & USART6 报文, 接收计数, MPU6050 读取 & 已实现 \\
+基础运行 & USART1 启动, 按键, 5 s 汇总与重启计数 & 已实现 \\
+基础运行 & TF 卡记录 & 不实现 \\
+控制闭环 & 姿态闭环, 垂直起飞, 串口交互 & 已实现并扩展 \\
+控制闭环 & 仿真连接失败时 LED 异常 & 已实现运行期断链检测 \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -179,7 +172,7 @@ MCU & STM32F407VET6, Cortex-M4F, 168 MHz, 512 KB Flash, 128 KB RAM \\
 
 \subsection{技术路线选择}
 
-固件采用 FreeRTOS 而不是裸机循环, 原因是任务周期与优先级可以显式表达, 便于隔离 5 ms 控制, 1 ms 通信, 50 ms 状态与 1 s 日志. 仿真采用 HIL 而不是纯软件闭环, 原因是课程要求真实飞控参与闭环, 且 HIL 能保留串口协议, 调度与故障处理.
+固件采用 FreeRTOS 而不是裸机循环, 原因是任务周期与优先级可以显式表达, 便于隔离 5 ms 控制, 1 ms 通信, 50 ms 状态与 1 s 日志. 仿真采用 HIL 而不是纯软件闭环, 原因是 HIL 需要实体飞控参与闭环, 且能保留串口协议, 调度与故障处理.
 
 上位机前端采用 Python 串口守护进程加 C++ Gazebo GUI 插件, 而不是把串口协议搬进 C++ 插件. 守护进程保持协议单一实现, 插件只负责界面与 IPC; 插件崩溃不会带走串口, 守护进程还能在断开时切换到降落. 这个取舍在冻结时被保留.
 
@@ -563,21 +556,21 @@ IMU 断连 & 20 ms 内进入 FAILSAFE & M5 日志 \\
 
 分析表明: 角速度环带宽 20.6 rad/s, 为 200 Hz 采样的 1/61; 姿态环较保守; 高度环最慢; 速度环相角裕度最低, 模型预测超调偏大, 但 HIL 实测 0.3 m/s 跟踪无振荡, 原因是模型未包含倾角与角速度限幅, 饱和截断了超调. M4 实测滚转阶跃超调 46.1\%, 高于模型预测, 说明采样, 延迟或执行器动态不可忽略; 该偏差在冻结时保留.
 
-\subsection{题目覆盖与质量}
+\subsection{需求覆盖与质量}
 
 \begin{table}[H]
 \centering
-\caption{题目覆盖情况}
+\caption{需求覆盖情况}
 \label{tab:coverage}
 \begin{tabularx}{\textwidth}{@{}l X l@{}}
 \toprule
-题目 & 要求 & 状态 \\
+类别 & 要求 & 状态 \\
 \midrule
-题 1 & 168 MHz, RTC, 三级周期, 计数器, LED, 看门狗, USART6, MPU6050, USART1 日志, 重启计数 & 已覆盖 \\
-题 1 & TF 卡记录 (选做) & 不实现 \\
-题 1 & SW1 外部中断异常注入 & 功能覆盖, 轮询实现 \\
-题 2 & 姿态闭环, 垂直起飞, 串口交互, 状态日志 & 已覆盖 \\
-题 2 & 仿真断链 LED 异常 & 运行期断链覆盖 \\
+基础运行 & 168 MHz, RTC, 三级周期, 计数器, LED, 看门狗, USART6, MPU6050, USART1 日志, 重启计数 & 已覆盖 \\
+基础运行 & TF 卡记录 & 不实现 \\
+基础运行 & SW1 外部中断异常注入 & 功能覆盖, 轮询实现 \\
+控制闭环 & 姿态闭环, 垂直起飞, 串口交互, 状态日志 & 已覆盖 \\
+控制闭环 & 仿真断链 LED 异常 & 运行期断链覆盖 \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -606,8 +599,8 @@ Qt 面板已在 Gazebo 主窗口内实际加载, 能显示链路, 模式, 状态
   \item M4 滚转阶跃超调 46.1\%, 未达到 20\% 内部判据; 模型未充分覆盖延迟与执行器动态.
   \item 六轴 IMU 无绝对偏航参考, 偏航只作相对积分.
   \item 控制分析为连续时间线性化模型, 不含采样, 饱和与电机滞后.
-  \item SW1 采用轮询而非 EXTI, 是题目字面要求的实现偏差.
-  \item 题 1 的 TF 卡选做项未实现.
+  \item SW1 采用轮询而非 EXTI, 是原始需求的实现偏差.
+  \item TF 卡记录未实现.
 \end{enumerate}
 
 \subsection{工程经验}
@@ -616,7 +609,7 @@ Qt 面板已在 Gazebo 主窗口内实际加载, 能显示链路, 模式, 状态
 
 \section{结论}
 
-本工作完成了一个可独立运行的四旋翼飞控固件与配套 HIL 仿真环境. 固件在 STM32F407 上以 FreeRTOS 实现 200 Hz 控制, 覆盖姿态估计, 串级控制, 混控, 状态机, 故障处理与时间戳日志. 仿真环境用 Gazebo 提供物理与传感器真值, 用 20 字节帧与飞控闭环, 并通过 C++/QML 面板实现单窗口操作. 实测的协议, 姿态, 控制与 600 s HIL 数据满足冻结时的验收判据; 题目必做项除 SW1 EXTI 的实现偏差外均已覆盖, TF 卡选做项按课程要求不实现.
+本工作完成了一个可独立运行的四旋翼飞控固件与配套 HIL 仿真环境. 固件在 STM32F407 上以 FreeRTOS 实现 200 Hz 控制, 覆盖姿态估计, 串级控制, 混控, 状态机, 故障处理与时间戳日志. 仿真环境用 Gazebo 提供物理与传感器真值, 用 20 字节帧与飞控闭环, 并通过 C++/QML 面板实现单窗口操作. 实测的协议, 姿态, 控制与 600 s HIL 数据满足冻结时的验收判据; 必做功能除 SW1 EXTI 的实现偏差外均已覆盖, TF 卡记录不实现.
 
 \section{总结与展望}
 
@@ -637,13 +630,12 @@ Qt 面板已在 Gazebo 主窗口内实际加载, 能显示链路, 模式, 状态
 
 \section{代码可用性}
 
-两个仓库均采用 Apache License 2.0, 公开代码与文档可直接获取.
+两个仓库均采用 Apache License 2.0, 代码与文档可直接获取.
 
 \begin{itemize}[leftmargin=2em]
   \item 固件: \url{https://github.com/HoseaChern/FlightCtrl_STM32}. 构建: \texttt{pio run}; 烧录: \texttt{pio run -t upload}; 控制分析: \texttt{python3 tools/control\_analysis.py --loop attitude}.
   \item 仿真: \url{https://github.com/HoseaChern/FlightCtrl_Gazebo}. 构建: \texttt{colcon build --symlink-install}; 终端 HIL: \texttt{ros2 launch flightctrl\_hil hil.launch.py port:=\$DEV ui:=terminal}; 单窗口 GUI: \texttt{ros2 launch flightctrl\_hil hil.launch.py port:=\$DEV ui:=gui headless:=false}.
   \item 实验数据: 固件日志在 \texttt{FlightCtrl\_STM32/experiments/logs/}, HIL 日志在 \texttt{FlightCtrl\_Gazebo/experiments/logs/}; 600 s 悬停数据为 \texttt{m7/hold\_600.log}.
-  \item 本地真实姓名文件 \texttt{docs/report/report-secrets.tex} 不进入版本库; 公开报告署名 GitHub 用户名.
 \end{itemize}
 
 \begin{thebibliography}{99}
