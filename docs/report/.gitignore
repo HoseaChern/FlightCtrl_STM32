@@ -6,5 +6,6 @@ report-secrets.tex
 *.toc
 *.synctex.gz
 *.fls
+*.xdv
 *.fdb_latexmk
 *.pdf

@@ -9,12 +9,14 @@
 \usepackage{graphicx}
 \usepackage{float}
 \usepackage{caption}
+\usepackage{subcaption}
 \usepackage{enumitem}
 \usepackage{xcolor}
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta,positioning,fit,calc,shapes.geometric}
 \usepackage{listings}
 \usepackage{hyperref}
+
 \hypersetup{
   colorlinks=true,
   linkcolor=blue!45!black,
@@ -26,16 +28,19 @@
 \providecommand{\ReportAuthor}{HoseaChern}
 \hypersetup{pdfauthor={\ReportAuthor}}
 
-\setlength{\emergencystretch}{4em}
-
 \lstset{
   basicstyle=\ttfamily\small,
   breaklines=true,
   columns=fullflexible,
   frame=single,
   keepspaces=true,
-  showstringspaces=false
+  showstringspaces=false,
+  numbers=left,
+  numberstyle=\tiny\color{gray},
+  xleftmargin=1.5em
 }
+
+\setlength{\emergencystretch}{4em}
 
 \title{基于 STM32F407 的四旋翼飞控与\\硬件在环仿真系统技术报告}
 \author{\ReportAuthor}
@@ -43,20 +48,16 @@
 
 \begin{document}
 \sloppy
-
 \maketitle
 
 \newpage
-
 \begin{abstract}
-本报告给出一个以 STM32F407VET6 为核心的四旋翼飞控系统, 以及与其配套的 Gazebo Harmonic 硬件在环 (HIL) 仿真环境. 固件在 FreeRTOS 上运行 200 Hz 姿态控制, 包含 MPU6050 原始数据读取, 互补滤波姿态估计, 串级 PID, X 型混控, 四路 PWM, 飞行状态机, 看门狗与多类失效保护. 上位机以 Gazebo 计算刚体动力学并生成传感器真值, 通过 USART6 的 20 字节定长帧与飞控交换数据, 并把下位机返回的 PWM 施加到旋翼模型. 为改善交互, 在 Gazebo 主窗口内实现了 C++/QML 控制面板, 面板不接触串口与控制律, 通过 Unix socket JSON 与 Python 串口守护进程通信.
+本报告给出一个完整的四旋翼飞控系统：下位机是以 STM32F407VET6 为核心、运行 FreeRTOS 的飞控固件，负责传感器读取、姿态估计、串级控制、混控、PWM 输出与失效保护；上位机是 Gazebo Harmonic 硬件在环（HIL）仿真环境，负责刚体动力学、传感器真值、串口帧桥接与操作界面。二者通过 USART6 的 20 字节定长帧构成闭环：上位机把 IMU、位姿与姿态真值编码为 0x01/0x05/0x06，下位机返回 0x02/0x04，上位机再把 PWM 施加到旋翼模型。为改善交互，Gazebo 主窗口内嵌 C++/QML 控制面板，面板不接触串口与控制律，通过 Unix socket JSON 与 Python 串口守护进程通信。
 
-报告从需求, 体系结构, 硬件平台, 控制方法, 通信协议, HIL 数据流, 故障处理与控制理论分析等方面展开. 实测结果表明: 固件 RAM 占用 19404 B, Flash 占用 39932 B; 2000 帧协议测试无校验错误, 平均帧间隔 5 ms; 600 s 静置滚转/俯仰标准差为 $0.163^\circ/0.022^\circ$; 600 s HIL 悬停高度 0.80--0.82 m, 标准差 0.003 m, 延迟 0.02--0.04 ms, 无失效保护; 20 项主机单元测试全部通过. 报告同时给出需求覆盖情况, 已知偏差与冻结状态下的工程结论.
+报告从系统组成、硬件与软件平台、控制方法、通信链路、HIL 时序、故障处理与控制理论分析展开。实测结果表明：固件 RAM 占用 19404 B，Flash 占用 39932 B；2000 帧协议测试无校验错误，平均帧间隔 5 ms；600 s 静置滚转/俯仰标准差为 $0.163^\circ/0.022^\circ$；600 s HIL 悬停高度 0.80--0.82 m，标准差 0.003 m，延迟 0.02--0.04 ms，无失效保护；20 项主机单元测试全部通过。报告给出控制回路的零极点、根轨迹、Bode 裕度与阶跃指标，并讨论设计边界与后续工作。
 
-\textbf{关键词}: 四旋翼; STM32F407; FreeRTOS; 串级 PID; 硬件在环; Gazebo; 根轨迹; 稳定裕度
+\textbf{关键词}: 四旋翼飞控; 串级控制; 硬件在环; Gazebo; 稳定裕度
 \end{abstract}
-
-\newpage
 
 \tableofcontents
 \newpage
@@ -65,56 +66,57 @@
 
 \subsection{研究背景}
 
-小型四旋翼的飞控系统需要同时满足实时性, 安全性与可验证性. 一方面, 姿态控制周期通常在毫秒量级, 传感器读取, 姿态估计, 串级控制与混控必须在确定的时间内完成; 另一方面, 电机饱和, 传感器断连, 通信超时与看门狗复位等异常必须有确定的处理策略. 仅靠实飞调试难以覆盖这些边界条件, 因此需要可重复的硬件在环仿真环境.
+四旋翼飞行器结构简单、垂直起降与悬停能力强，是无人机中最常见的构型之一，广泛用于航拍、巡检、物流与科研验证。其飞控系统必须在毫秒级完成传感器读取、姿态估计、控制解算与电机分配，并在通信中断、传感器故障、任务超时等异常下保持确定行为。因此，飞控既是典型的实时嵌入式系统，也是控制理论与软件工程结合紧密的对象。
 
-本工作以 STM32F407VET6 为飞控硬件, 以 Gazebo Harmonic 与 ROS 2 Jazzy 为仿真平台, 构建从固件到被控对象, 再到操作界面的完整链路. 固件仓库为 \texttt{FlightCtrl\_STM32}\footnote{\url{https://github.com/HoseaChern/FlightCtrl_STM32}}, 仿真与上位机仓库为 \texttt{FlightCtrl\_Gazebo}\footnote{\url{https://github.com/HoseaChern/FlightCtrl_Gazebo}}. 两个仓库独立管理, 只通过 USART6 的 20 字节定长帧耦合.
+在实体飞行器上调试控制参数成本高、风险大：一次坠机可能损坏机体，改变质量、惯量或桨叶参数又需要重新试飞。仿真环境可以在不损坏硬件的前提下反复调整物理参数、复现故障并记录完整状态，是控制开发中节约成本、提高可重复性的必要手段。纯软件仿真又无法验证串口时序、任务调度与下位机故障处理，因此本工作采用硬件在环：实体飞控参与闭环，Gazebo 只提供被控对象与传感器真值。
 
-\subsection{设计目标与需求覆盖}
+本报告对应的两个仓库为 \texttt{FlightCtrl\_STM32}\cite{fwrepo} 与 \texttt{FlightCtrl\_Gazebo}\cite{simrepo}。本地联调时二者置于同一父目录：
 
-系统需求分为基础运行与控制闭环两部分. 基础运行要求完成 STM32F407 飞控的底层软件: 168 MHz 主频与 RTC, 快/慢/秒三级周期, 0--9999 计数器, LED 心跳, 看门狗与 SW2 停狗, USART6 收发, MPU6050 周期读取, USART1 时间戳日志与重启计数. 控制闭环要求完成姿态闭环, 并通过四旋翼动力学仿真环境与 UART6 构成 HIL 闭环.
+\begin{lstlisting}[language=bash,caption={两个仓库的本地目录关系},label={lst:layout}]
+EmbeddedSystem_Course_2026/
+├── FlightCtrl_STM32/      # lower-level flight controller
+└── FlightCtrl_Gazebo/     # upper-level HIL simulator
+\end{lstlisting}
 
-本报告覆盖全部必做功能. TF 卡记录不实现; SW1 异常注入采用 50 ms 轮询而非 EXTI 硬件中断, 属于已记录的实现偏差. 除基本要求外, 还完成了速度/高度外环, 失效保护, 600 s 连续 HIL, 障碍物世界, Qt 控制面板与基于控制理论的分析工具.
+\subsection{设计目标与实现范围}
+
+围绕四旋翼飞控的完整闭环，本报告实现并验证以下能力：
+
+\begin{enumerate}[leftmargin=2em]
+  \item 基础运行：168 MHz 主频与 RTC，快/慢/秒三级周期，0--9999 计数器，LED 心跳，独立看门狗，USART6 收发，MPU6050 周期读取，USART1 时间戳日志与重启计数。
+  \item 姿态与控制：MPU6050 六轴姿态估计，姿态角环与角速度环，X 型混控，200 Hz PWM，起飞、悬停、速度模式、降落与失效保护。
+  \item HIL 链路：USART6 双向定长帧，上位机传感器真值注入，下位机 PWM 回灌 Gazebo，600 s 连续运行。
+  \item 交互与分析：Gazebo 内嵌 Qt 控制面板，串口工具，主机单元测试，基于传递函数的稳定性与性能分析工具。
+\end{enumerate}
 
 \subsection{主要贡献}
 
-本文的主要工作可以概括为:
+本文的工作按“下位机飞控—上位机仿真—中间链路—辅助工具”组织：
 
 \begin{enumerate}[leftmargin=2em]
-  \item 建立了从传感器, 姿态估计, 串级控制, 混控到 PWM 的完整固件控制链, 并在 FreeRTOS 上以固定周期调度.
-  \item 设计了仿真与实物同构的 20 字节定长帧协议, 使同一份固件可以在 MPU6050 实物传感器与 Gazebo 真值之间切换.
-  \item 实现了 600 s 连续 HIL 悬停, 速度跟踪, 地面与高台起降, 并记录了高度, 速度与延迟.
-  \item 在 Gazebo 主窗口内实现了 C++/QML 控制面板, 保留 Python 串口与协议单一实现, 兼顾单窗口交互与故障隔离.
-  \item 建立了连续时间控制模型, 使用零极点, 标准根轨迹, Bode 裕度与阶跃指标分析五个控制回路, 并给出参数趋势.
+  \item 下位机飞控：在 FreeRTOS 上实现固定周期任务、互补滤波、串级 PID、混控、飞行状态机与多类故障处理。
+  \item 上位机仿真：建立 Gazebo 世界与四旋翼模型，生成 IMU/里程计真值，施加 PWM，并提供单窗口 Qt 面板。
+  \item 中间链路：设计仿真与实物同构的 20 字节协议，使同一份固件在 MPU6050 与 Gazebo 真值之间切换。
+  \item 辅助工具：串口识别与自检、协议注入检查、主机测试、控制回路分析，以及硬件在环日志归档。
 \end{enumerate}
 
-\section{需求分析与总体设计}
+\section{总体设计}
 
-\subsection{功能与非功能需求}
+\subsection{设计约束}
 
-\begin{table}[H]
-\centering
-\caption{需求与实现对应关系}
-\label{tab:requirements}
-\begin{tabularx}{\textwidth}{@{}l X l@{}}
-\toprule
-类别 & 要求 & 实现 \\
-\midrule
-基础运行 & 168 MHz, RTC, 快/慢/秒周期, 0--9999 计数器 & 已实现 \\
-基础运行 & LED 心跳, SW1 异常指示, 看门狗, SW2 停狗 & 已实现, SW1 为轮询 \\
-基础运行 & USART6 报文, 接收计数, MPU6050 读取 & 已实现 \\
-基础运行 & USART1 启动, 按键, 5 s 汇总与重启计数 & 已实现 \\
-基础运行 & TF 卡记录 & 不实现 \\
-控制闭环 & 姿态闭环, 垂直起飞, 串口交互 & 已实现并扩展 \\
-控制闭环 & 仿真连接失败时 LED 异常 & 已实现运行期断链检测 \\
-\bottomrule
-\end{tabularx}
-\end{table}
+系统设计受以下约束：
 
-非功能需求包括: 控制周期抖动小于 100 $\mu$s; 端到端延迟小于 10 ms; 所有故障有确定状态与日志; 文档, 构建与实验可复现; 上位机不参与控制; 代码与文档在冻结后保持一致.
+\begin{itemize}[leftmargin=2em]
+  \item 实时性：控制周期 5 ms，通信周期 1 ms；控制任务单周期耗时不得超过 4 ms。
+  \item 安全性：设定帧超时、传感器断连、任务失活、看门狗溢出必须进入确定的失效状态。
+  \item 解耦性：上位机不得计算姿态、PID、混控或状态机；下位机不得依赖 Gazebo 或 ROS。
+  \item 可复现性：构建、烧录、HIL 启动与实验记录均有固定命令与日志路径。
+  \item 可维护性：协议只有一个实现来源；C++ 与 Python 代码有统一注释与静态检查。
+\end{itemize}
 
-\subsection{系统总体架构}
+\subsection{系统组成与数据流}
 
-系统由飞控固件, 串口链路, Gazebo 被控对象与操作前端组成. 总体结构如图 \ref{fig:architecture} 所示.
+系统由下位机飞控、上位机仿真、串口链路与操作前端组成，如图 \ref{fig:architecture} 所示。上行与下行分别用单向箭头表示，避免双向箭头掩盖报文方向。
 
 \begin{figure}[H]
 \centering
@@ -125,26 +127,20 @@
   \node[box] (op) at (0,0) {操作者\\键盘/面板};
   \node[box] (front) at (4.2,0) {上位机前端\\Qt/终端};
   \node[box] (serial) at (8.4,0) {串口桥\\帧编解码};
-  \node[box] (fc) at (12.4,0) {STM32 飞控\\控制链};
+  \node[box] (fc) at (12.4,0) {下位机飞控\\STM32F407};
   \node[box] (gz) at (8.4,-3.2) {Gazebo\\刚体与传感器};
 
   \draw[arrow] (op) -- (front);
-  \draw[arrow] (front) -- node[above,font=\scriptsize]{0x03} (serial);
-  \draw[arrow] (serial) -- node[below,font=\scriptsize]{遥测} (front);
-  \draw[arrow] (serial) -- node[above,font=\scriptsize]{上行} (fc);
-  \draw[arrow] (fc) -- node[below,font=\scriptsize]{PWM} (serial);
+  \draw[arrow] (front) -- node[above,pos=0.65,font=\scriptsize]{0x03} (serial);
+  \draw[arrow] (serial) -- node[below,pos=0.35,font=\scriptsize]{遥测} (front);
+  \draw[arrow] (serial) -- node[above,pos=0.65,font=\scriptsize]{上行} (fc);
+  \draw[arrow] (fc) -- node[below,pos=0.35,font=\scriptsize]{PWM} (serial);
   \draw[arrow] (gz.north west) -- node[left,font=\scriptsize]{真值} (serial.south west);
   \draw[arrow] (serial.south east) -- node[right,font=\scriptsize]{PWM} (gz.north east);
 \end{tikzpicture}
-\caption{系统总体架构. 上位机只提供物理, 传感器真值与 PWM 施加点; 飞控拥有全部控制权.}
+\caption{系统总体结构。上位机只提供物理、传感器真值与 PWM 施加点；下位机拥有全部控制权。}
 \label{fig:architecture}
 \end{figure}
-
-\subsection{两个仓库的职责与解耦}
-
-\texttt{FlightCtrl\_STM32} 是飞控本体, 可在实物上独立构建, 烧录与飞行. \texttt{FlightCtrl\_Gazebo} 只提供 Gazebo 世界, 传感器真值, 串口桥接与操作界面, 不实现姿态估计, PID, 混控或飞行状态机.
-
-二者只通过串口帧耦合. 上位机不知道飞控状态机的内部变量, 下位机不包含 Gazebo 或 ROS 头文件. 这种解耦使仿真代码的修改不会改变飞控, 也使飞控可以脱离仿真独立运行.
 
 \subsection{软硬件依赖}
 
@@ -157,201 +153,319 @@
 项目 & 说明 \\
 \midrule
 MCU & STM32F407VET6, Cortex-M4F, 168 MHz, 512 KB Flash, 128 KB RAM \\
-传感器 & MPU6050, I2C1, $\pm 4$ g 与 $\pm 2000^\circ$/s 量程 \\
-执行器 & TIM4 四路 PWM, 1000--2000 $\mu$s, 200 Hz \\
-调试接口 & USART1, 带时间戳 ASCII 日志 \\
-仿真接口 & USART6, 921600 bps, 20 字节定长帧, DMA 收发 \\
-固件框架 & STM32Cube HAL 1.28.3, FreeRTOS (CMSIS-RTOS v1), PlatformIO \\
-仿真平台 & Gazebo Harmonic 8.4, ROS 2 Jazzy, \texttt{ros\_gz\_bridge} \\
-上位机 & Python 3.12, pyserial, rclpy; C++/Qt5 GUI 插件 \\
-分析工具 & Python 3.12, NumPy, Matplotlib \\
-构建与检查 & \texttt{pio run}, \texttt{colcon build}, \texttt{ruff}, \texttt{markdownlint-cli2} \\
+姿态传感器 & MPU6050, I2C1, $\pm 4$ g, $\pm 2000^\circ$/s \\
+执行器接口 & J10 的 PD12--PD15, 3.3 V PWM, 1000--2000 $\mu$s, 200 Hz \\
+调试接口 & USART1 (PA9/PA10), RS232 经 SP3232 至 J6, 115200 bps \\
+仿真接口 & USART6 (PC6/PC7), 3.3 V TTL 至 J3-9/10, 921600 bps \\
+下位机软件 & STM32Cube HAL 1.28.3, FreeRTOS (CMSIS-RTOS v1), PlatformIO \\
+上位机软件 & Gazebo Harmonic 8.4, ROS 2 Jazzy (含 \texttt{ros\_gz\_bridge}), Python 3.12, rclpy, pyserial \\
+GUI & C++/Qt5, gz-gui8, QML, Unix socket JSON \\
+分析工具 & Python 3.12, NumPy, Matplotlib, Seaborn (可选), 根轨迹/Bode/阶跃计算 \\
+代码检查 & 固件: clang-format, clang-tidy, clangd; Python: ruff; Markdown: markdownlint-cli2 \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-\subsection{技术路线选择}
+\subsection{技术路线}
 
-固件采用 FreeRTOS 而不是裸机循环, 原因是任务周期与优先级可以显式表达, 便于隔离 5 ms 控制, 1 ms 通信, 50 ms 状态与 1 s 日志. 仿真采用 HIL 而不是纯软件闭环, 原因是 HIL 需要实体飞控参与闭环, 且能保留串口协议, 调度与故障处理.
+下位机选择 FreeRTOS 而不是裸机大循环，是为了用优先级与固定周期显式表达 5 ms 控制、1 ms 通信、50 ms 状态与 1 s 日志，并用任务心跳检测失活。控制算法采用串级结构：速度/高度外环给出姿态与油门，姿态角环给出角速度，角速度环给出力矩，混控分配电机推力。该结构与 PX4 的多旋翼级联结构一致\cite{px4}，也便于将姿态误差与力矩对应到几何控制\cite{lee}。
 
-上位机前端采用 Python 串口守护进程加 C++ Gazebo GUI 插件, 而不是把串口协议搬进 C++ 插件. 守护进程保持协议单一实现, 插件只负责界面与 IPC; 插件崩溃不会带走串口, 守护进程还能在断开时切换到降落. 这个取舍在冻结时被保留.
+上位机选择 HIL 而不是纯软件闭环，是为了让实机固件参与串口时序、任务调度与故障处理。仿真侧以 Gazebo 计算 1 ms 步进的刚体动力学，用 \texttt{ros\_gz\_bridge} 把 IMU/里程计转为 ROS 2 话题，串口守护进程负责 20 字节帧编解码。GUI 采用 Gazebo 内的 C++/QML 插件，而不是把串口协议搬进 GUI：插件只处理界面与 IPC，Python 守护进程保持协议单一实现；插件断开时守护进程仍可降落，避免 GUI 生命周期绑定串口。
 
 \section{硬件与软件平台}
 
-\subsection{硬件平台}
+\subsection{下位机硬件平台}
 
-飞控板以 STM32F407VET6 为核心, 主要外设与引脚分配如下:
+下位机以 STM32F407VET6 为核心。板卡通过 J3 与 J10 引出传感器、调试与执行器接口，引脚与用途如表 \ref{tab:hardware} 所示。
 
 \begin{table}[H]
 \centering
-\caption{主要硬件资源}
+\caption{下位机主要接口}
 \label{tab:hardware}
-\begin{tabular}{@{}lll@{}}
+\begin{tabular}{@{}p{2.7cm}p{3.8cm}p{3.4cm}p{4.8cm}@{}}
 \toprule
-资源 & 用途 & 备注 \\
+资源 & 引脚/接插件 & 用途 & 参数 \\
 \midrule
-I2C1 (PB6/PB7) & MPU6050 & 400 kHz, 14 字节连续读 \\
-TIM4 (PD12--PD15) & 四路电调 PWM & 500 kHz 计数, 2 $\mu$s/计数 \\
-USART1 & 调试日志 & RS232 电平, ASCII \\
-USART6 & 仿真链路 & 3.3 V TTL, 921600 bps \\
-IWDG & 独立看门狗 & LSI/32, 重装 999, 约 1 s \\
-RTC & 时间与备份寄存器 & LSE 32.768 kHz, BKP0--BKP6 \\
-SW1--SW3 & 异常注入, 停狗, 备用 & 低电平按下 \\
-LED1 & 运行/异常心跳 & 正常 1 s, 异常 0.5 s \\
+USART1 & PA9/PA10, J6-2/3 & 调试日志 & RS232, 115200 bps \\
+USART6 & PC6/PC7, J3-9/10 & HIL 链路 & 3.3 V TTL, 921600 bps \\
+I2C1 & PB6/PB7, J3-14/5 & MPU6050 & 400 kHz, 外部上拉 \\
+TIM4 CH1--4 & PD12--15, J10 & 四路电机 PWM & 3.3 V, 200 Hz, 1--2 ms \\
+按键 & SW1--SW3 & 异常/停狗/备用 & 低电平按下 \\
+LED1 & 板载 & 运行/异常心跳 & 正常 1 s, 异常 0.5 s \\
+IWDG & 内部 & 独立看门狗 & LSI/32, 重装 999, 约 1 s \\
+RTC & LSE 32.768 kHz & 时间与备份寄存器 & BKP0--BKP6 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\subsection{固件软件栈}
+J10 的 PD12--PD15 为 3.3 V PWM 预留接口，可外接电调信号；J3 的 PB6/PB7 为 I2C1，PC6/PC7 为 USART6。USART6 与 DCMI D0/D1 复用，使用 HIL 时不能同时启用摄像头。
 
-固件由 CubeMX 生成外设初始化与 FreeRTOS 骨架, 应用代码放在 \texttt{Core/Src/app/} 与 \texttt{Core/Inc/app/}. 主要模块:
+\newpage
+\subsection{下位机软件结构}
 
-\begin{itemize}[leftmargin=2em]
-  \item \texttt{app\_tasks}: 任务创建, 控制循环, 通信循环, 状态与日志任务.
-  \item \texttt{attitude}: 加速度计与陀螺的互补滤波.
-  \item \texttt{flight\_fsm}: 飞行状态机与状态处理函数表.
-  \item \texttt{pid}: 带积分限幅与测量微分的 PID.
-  \item \texttt{mixer}: X 型混控与推力/脉宽换算.
-  \item \texttt{mpu6050}: 原始数据读取, 零偏标定与单位换算.
-  \item \texttt{uart\_protocol}: 20 字节帧的 DMA 收发, 解析与组帧.
-  \item \texttt{app\_counters}: 0--9999 回绕计数器.
-\end{itemize}
-
-\subsection{仿真软件栈}
-
-Gazebo Harmonic 以 1 ms 步进计算刚体动力学, 生成 200 Hz IMU 与 100 Hz 里程计. \texttt{ros\_gz\_bridge} 把 Gazebo 话题转为 ROS 2 话题. Python 节点 \texttt{serial\_teleop.py} 负责串口收发与 0x01/0x02 等帧的编解码. 当 \texttt{ui:=gui} 时, Gazebo GUI 加载 C++/QML 面板, Python 节点以 Unix socket 守护进程运行.
+下位机代码按目录分层：
 
 \begin{table}[H]
 \centering
-\caption{仿真侧主要组件}
-\label{tab:simcomponents}
+\caption{下位机软件目录}
+\label{tab:fwlayout}
 \begin{tabularx}{\textwidth}{@{}l X@{}}
 \toprule
-组件 & 职责 \\
+路径 & 内容 \\
 \midrule
-\texttt{flightctrl\_hil.sdf} & 120 m 草地, 四旋翼模型, 树木, 高台, 垂直圆环, N/E 标识 \\
-\texttt{ros\_gz\_bridge} & IMU/里程计与电机指令的 ROS--Gazebo 转换 \\
-\texttt{serial\_teleop.py} & 串口帧编解码, PWM 施加, 终端或 IPC 前端 \\
-\texttt{hil\_ipc.py} & 单客户端 Unix socket JSON 传输 \\
-\texttt{FlightCtrlGui} & Gazebo GUI 控制面板, 遥测, 帮助与日志 \\
-\texttt{identify\_plant.py} & 推力与反扭矩系数辨识 \\
+\texttt{Core/Src/app/app\_tasks.c} & 任务创建、控制循环、通信、状态与日志 \\
+\texttt{Core/Src/app/control/} & 姿态估计、FSM、PID、混控 \\
+\texttt{Core/Src/app/drivers/} & MPU6050 与 TIM4 PWM \\
+\texttt{Core/Src/app/protocol/} & USART6 帧编解码与 DMA \\
+\texttt{Core/Inc/app/} & 应用层头文件与配置 \\
+\texttt{tools/} & 串口识别、日志采集、协议检查、控制分析 \\
+\texttt{tests/host/} & 混控、PID、FSM 主机测试 \\
+\texttt{experiments/logs/} & 实验归档 \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-\section{方法}
+\subsection{上位机软件结构}
 
-\subsection{任务划分与计数器}
-
-四个应用任务的周期与职责如表 \ref{tab:tasks} 所示. 所有周期任务使用 \texttt{vTaskDelayUntil}, 周期不随执行时间漂移.
+上位机按“世界—桥接—串口—界面—工具”组织：
 
 \begin{table}[H]
 \centering
-\caption{FreeRTOS 任务划分}
-\label{tab:tasks}
+\caption{上位机软件目录}
+\label{tab:simlayout}
+\begin{tabularx}{\textwidth}{@{}l X@{}}
+\toprule
+路径 & 内容 \\
+\midrule
+\texttt{src/flightctrl\_hil/worlds/} & 120 m 草地、四旋翼、树木、高台与圆环 \\
+\texttt{src/flightctrl\_hil/launch/} & \texttt{hil.launch.py}, \texttt{identify.launch.py} \\
+\texttt{src/flightctrl\_hil/scripts/} & 串口守护进程、IPC、参数辨识 \\
+\texttt{src/flightctrl\_hil/gui/} & C++/QML 控制面板与 GUI 配置 \\
+\texttt{tools/} & 串口识别与只读遥测检查 \\
+\texttt{experiments/logs/} & HIL 构建、运行与测量日志 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{开发与验证工具}
+
+固件构建使用 PlatformIO 与 STM32Cube HAL；C/C++ 代码用 clang-format 格式化，clang-tidy 静态检查，clangd 提供语言服务。Python 使用 ruff；Markdown 使用 markdownlint-cli2。控制分析工具读取固件的传递函数模型，输出零极点、根轨迹、Bode 裕度与阶跃指标。
+
+\newpage
+\section{方法}
+
+本节按“对象模型—方法框架—实现步骤—分析”展开，而不是简单罗列模块。方法框架分为四层：对象层给出六自由度模型与符号；任务层给出固定周期调度与数据流；控制层给出估计、状态机、串级控制与混控；接口层给出协议、HIL 时序与 GUI。每一层说明输入、输出、物理量与验证方式，最后用连续模型分析稳定性与性能。
+
+\subsection{对象模型与符号}
+
+四旋翼刚体近似为质量 $m$、惯量 $J=\mathrm{diag}(J_x,J_y,J_z)$ 的六自由度对象。平动与转动方程：
+\begin{align}
+m\dot{\mathbf{v}} &= R\begin{bmatrix}0\\0\\-T\end{bmatrix}+\begin{bmatrix}0\\0\\mg_0\end{bmatrix}+\mathbf{d}_v,\\
+J\dot{\bm{\omega}} &= -\bm{\omega}\times J\bm{\omega}+\bm{\tau}+\mathbf{d}_\omega.
+\end{align}
+其中 $T$ 为总推力，$\bm{\tau}$ 为三轴力矩，$\mathbf{d}_v,\mathbf{d}_\omega$ 为扰动。近悬停、小角度下，水平加速度由倾角产生，垂直加速度由总推力与重力之差产生。
+
+\begin{table}[H]
+\centering
+\caption{主要符号}
+\label{tab:symbols}
 \begin{tabular}{@{}lll@{}}
 \toprule
-任务 & 周期 & 主要职责 \\
+符号 & 含义 & 单位 \\
 \midrule
-\texttt{Task\_Control} & 5 ms (可配 10 ms) & 喂狗, 传感器, 估计, FSM, 控制, 混控, PWM, 0x02 \\
-\texttt{Task\_Comm} & 1 ms & USART6 解析与发送队列 \\
-\texttt{Task\_Status} & 50 ms & 按键, LED, 100 ms 慢循环, 0x04 \\
-\texttt{Task\_Log} & 1 s & 启动, 按键, 状态, 5 s 汇总, RTC 保存 \\
+$L(s)$ & 开环传递函数 & -- \\
+$C_\omega(s),P_\omega(s)$ & 角速度控制器/对象 & -- \\
+$G_\omega(s),G_\Theta(s)$ & 角速度/姿态闭环 & -- \\
+$K_{p,\omega},K_{i,\omega},K_{d,\omega}$ & 角速度 PID 增益 & -- \\
+$K_{p,\Theta}$ & 姿态角比例增益 & s$^{-1}$ \\
+$K_z,K_{vz},K_{iz}$ & 高度环增益 & -- \\
+$K_v,K_{iv}$ & 水平速度环增益 & -- \\
+$J_x,J_y,J_z$ & 三轴惯量 & kg$\cdot$m$^2$ \\
+$\Theta,\omega$ & 姿态角/角速度 & rad, rad/s \\
+$z,v_z,a_z$ & 高度/垂直速度/加速度 & m, m/s, m/s$^2$ \\
+$\zeta,\omega_n,\omega_d$ & 阻尼比/自然频率/阻尼频率 & --, rad/s, rad/s \\
+$\gamma,GM,R',R$ & 相角裕度/幅值裕度/稳定裕度 & deg, --, --, dB \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-慢循环周期为 $50\ \mathrm{ms}\times2=100\ \mathrm{ms}$, 5 s 汇总为 $1\ \mathrm{s}\times5$. 五个计数器按模 10000 回绕:
+\subsection{下位机任务调度与计数器}
+
+四个任务按固定周期运行，如图 \ref{fig:tasks} 所示；控制任务 5 ms，通信 1 ms，状态 50 ms（二分频出 100 ms 慢循环），日志 1 s（五分频出 5 s 汇总）。每个任务使用 \texttt{vTaskDelayUntil}，周期不随执行时间漂移。
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[x=0.9cm,y=0.8cm,font=\small]
+  \draw[->] (0,0) -- (15.5,0) node[right]{$t$/ms};
+  \foreach \t in {0,5,10,15,20} {\draw (\t,0.1)--(\t,-0.1) node[below]{\t};}
+  \node[left] at (0,1.2) {控制};
+  \node[left] at (0,2.0) {通信};
+  \node[left] at (0,2.8) {状态};
+  \node[left] at (0,3.6) {日志};
+  \foreach \t in {0,5,10,15} {\fill[blue!35] (\t,1.0) rectangle ++(4.7,0.4);}
+  \foreach \t in {0,1,...,20} {\fill[green!35] (\t,1.8) rectangle ++(0.8,0.4);}
+  \foreach \t in {0,5,10,15} {\fill[orange!40] (\t,2.6) rectangle ++(4.7,0.4);}
+  \foreach \t in {0,10} {\fill[red!35] (\t,3.4) rectangle ++(9.7,0.4);}
+\end{tikzpicture}
+}
+\caption{任务时序示意。状态任务 50 ms 一次，慢循环每两次执行一次；日志任务 1 s 一次，5 s 汇总每五次执行一次。}
+\label{fig:tasks}
+\end{figure}
+
+计数器按模 10000 回绕：
 \begin{equation}
-c_k \leftarrow (c_k+1)\bmod 10000,\qquad k\in\{\text{fast},\text{slow},\text{second},\text{tx},\text{rx}\}.
+c_k\leftarrow(c_k+1)\bmod 10000,\quad k\in\{\text{fast},\text{slow},\text{second},\text{tx},\text{rx}\}.
 \end{equation}
+计数对象覆盖快/慢/秒循环、发送报文与接收正确报文，供 0x04 与 USART1 汇总使用。
 
 \subsection{姿态估计}
 
-MPU6050 输出机体系比力 $\mathbf{f}_b$ 与角速度 $\bm{\omega}$. 静止时由重力反解:
+六轴 IMU 的姿态估计由加速度计与陀螺互补得到。加速度计在静止或低加速时给出滚转/俯仰参考：
 \begin{align}
-\phi_{acc} &= \operatorname{atan2}(-f_y,-f_z),\\
-\theta_{acc} &= \operatorname{atan2}\left(f_x,\sqrt{f_y^2+f_z^2}\right).
+\phi_{acc}&=\operatorname{atan2}(-f_y,-f_z),\\
+\theta_{acc}&=\operatorname{atan2}\left(f_x,\sqrt{f_y^2+f_z^2}\right).
 \end{align}
-陀螺经欧拉角运动学得到角速度:
+陀螺经欧拉角运动学得到角速度：
 \begin{align}
-\dot\phi &= p+q\sin\phi\tan\theta+r\cos\phi\tan\theta,\\
-\dot\theta &= q\cos\phi-r\sin\phi,\\
-\dot\psi &= \frac{q\sin\phi+r\cos\phi}{\cos\theta}.
+\dot\phi&=p+q\sin\phi\tan\theta+r\cos\phi\tan\theta,\\
+\dot\theta&=q\cos\phi-r\sin\phi,\\
+\dot\psi&=\frac{q\sin\phi+r\cos\phi}{\cos\theta}.
 \end{align}
-互补滤波为:
+互补滤波为：
 \begin{equation}
-\hat\phi_k=\alpha(\hat\phi_{k-1}+\dot\phi_kT_s)+(1-\alpha)\phi_{acc,k},
+\hat\phi_k=\alpha(\hat\phi_{k-1}+\dot\phi_kT_s)+(1-\alpha)\phi_{acc,k},\quad
+\alpha=\frac{\tau}{\tau+T_s},
 \end{equation}
-\begin{equation}
-\alpha=\frac{\tau}{\tau+T_s},\qquad \tau=0.5\ \mathrm{s},\quad T_s=5\ \mathrm{ms}.
-\end{equation}
-俯仰限制在 $\pm80^\circ$ 以避免 $\cos\theta$ 奇异. 偏航没有绝对参考, 仅由陀螺积分, 因此只用于相对转向, 不用于绝对航向保持.
+其中 $T_s=5$ ms，$\tau=0.5$ s，俯仰限制在 $\pm80^\circ$ 以避免 $\cos\theta$ 奇异。六轴 IMU 的偏航角没有绝对参考，只能由角速度积分，因此用于相对转向而不是绝对航向保持。
+
+\subsection{飞行状态机}
+
+状态机采用两层查表：事件查状态迁移表，当前状态查处理函数表。状态包括 DISARMED、TAKEOFF、HOVER、MANUAL、LAND、FAILSAFE 等；状态处理函数只产生期望姿态与油门。故障或 100 ms 内无有效 0x03 时进入 FAILSAFE，水平姿态并断油门。核心更新逻辑如下：
+
+\begin{lstlisting}[language=C,caption={状态机事件与迁移（节选，\texttt{Core/Src/app/control/flight\_fsm.c}）},label={lst:fsm}]
+static FlightEvent event_from_cmd(uint8_t cmd) {
+    switch (cmd) {
+    case 0U: return FLIGHT_EVENT_MANUAL;
+    case 1U: return FLIGHT_EVENT_TAKEOFF;
+    case 2U: return FLIGHT_EVENT_HOVER;
+    case 3U: return FLIGHT_EVENT_LAND;
+    case 4U: return FLIGHT_EVENT_RELEASE;
+    default: return FLIGHT_EVENT_NONE;
+    }
+}
+
+void FlightFsm_Update(FlightFsm* fsm, uint8_t cmd, ...) {
+    FlightEvent event = event_from_cmd(cmd);
+    if (fault != 0U || (setpoint_valid == 0U && fsm->state != FLIGHT_DISARMED)) {
+        event = FLIGHT_EVENT_STOP;
+    }
+    FlightState next = state_transition_table[fsm->state][event];
+    if (next != fsm->state) {
+        fsm->state = next;
+        fsm->state_time_s = 0.0f;
+    }
+    state_handler_table[fsm->state](fsm, &input);
+}
+\end{lstlisting}
 
 \subsection{串级控制}
 
-控制结构为外环速度/高度, 内环姿态角与角速度. 姿态内环采用几何控制思想, 以误差角与角速度构造力矩; 速度环为比例加积分, 角速度环为 PI. 结构如图 \ref{fig:cascade} 所示.
+控制结构分为外环与内环，变量层级必须分开：速度/高度外环输出姿态与油门；姿态角环输出角速度；角速度环输出力矩；混控输出四路推力。图 \ref{fig:cascade} 中每个箭头标注物理量，避免把外环、角度环与角速度环混在同一层。
 
 \begin{figure}[H]
 \centering
 \resizebox{\textwidth}{!}{%
 \begin{tikzpicture}[
-  node distance=6mm and 7mm,
-  box/.style={draw, rounded corners, align=center, minimum height=8mm, text width=22mm, fill=blue!4},
+  box/.style={draw, rounded corners, align=center, minimum height=9mm, text width=18mm, fill=blue!4, font=\small},
   sum/.style={draw, circle, inner sep=1pt, minimum size=5mm},
-  arrow/.style={-{Latex[length=1.8mm]}, thick}
+  arrow/.style={-{Latex[length=1.8mm]}, thick},
+  bus/.style={thick}
 ]
-  \node[box] (ref) {位置/速度\\指令};
-  \node[sum, right=of ref] (s1) {$+$};
-  \node[box, right=of s1] (outer) {速度/高度\\外环};
-  \node[box, right=of outer] (att) {姿态角环\\$K_\Theta$};
-  \node[box, right=of att] (rate) {角速度环\\PI};
-  \node[box, right=of rate] (mix) {X 型\\混控};
-  \node[box, right=of mix] (plant) {刚体\\动力学};
-  \draw[arrow] (ref) -- (s1);
-  \draw[arrow] (s1) -- (outer);
-  \draw[arrow] (outer) -- (att);
-  \draw[arrow] (att) -- (rate);
-  \draw[arrow] (rate) -- (mix);
-  \draw[arrow] (mix) -- (plant);
-  \draw[arrow] (plant) -- ++(0,-13mm) -| node[pos=0.25,below,font=\scriptsize]{姿态/速度反馈} (s1);
+  \node[box] (ref) at (0,0) {指令\\$v_d,z_d$};
+  \node[sum] (sv) at (2.1,0) {$+$};
+  \node[box] (outer) at (4.2,0) {速度/高度\\外环};
+  \node[sum] (st) at (6.6,0) {$+$};
+  \node[box] (att) at (8.7,0) {姿态角环\\$K_{p,\Theta}$};
+  \node[sum] (sw) at (11.0,0) {$+$};
+  \node[box] (rate) at (13.1,0) {角速度环\\PI};
+  \node[box] (mix) at (15.5,0) {X 型混控};
+  \node[box] (plant) at (15.5,-2.8) {刚体动力学};
+
+  \draw[arrow] (ref) -- node[above,font=\scriptsize]{$v_d,z_d$} (sv);
+  \draw[arrow] (sv) -- (outer);
+  \draw[arrow] (outer) -- node[above,font=\scriptsize]{$\phi_d,\theta_d$} (st);
+  \draw[arrow] (st) -- (att);
+  \draw[arrow] (att) -- node[above,font=\scriptsize]{$\omega_d$} (sw);
+  \draw[arrow] (sw) -- (rate);
+  \draw[arrow] (rate) -- node[above,font=\scriptsize]{$\bm{\tau}$} (mix);
+  \draw[arrow] (mix) -- node[right,font=\scriptsize]{$T_i$} (plant);
+
+  % Throttle bypasses the attitude loop and enters the mixer.
+  \draw[arrow] (outer.north) -- ++(0,1.1) -| node[pos=0.25,above,font=\scriptsize]{$u$} (mix.north);
+
+  % Measurement feedback bus below the forward chain.
+  \draw[bus] (plant.west) -- node[above,font=\scriptsize]{$v,z,\Theta,\omega$} (2.1,-2.8);
+  \foreach \x/\lab in {2.1/{$v,z$},6.6/{$\Theta$},11.0/{$\omega$}} {
+    \draw[arrow] (\x,-2.8) -- (\x,-0.35);
+    \node[right,font=\scriptsize] at (\x,-1.55) {\lab};
+  }
 \end{tikzpicture}
 }
-\caption{串级控制结构. 外环给出姿态指令, 姿态角环给出角速度指令, 角速度环给出力矩.}
+\caption{串级控制结构。外环输出姿态与油门；姿态角环输出角速度；角速度环输出力矩；测量总线把状态送回三个求和点。}
 \label{fig:cascade}
 \end{figure}
 
-角速度环:
+角速度环的实现为：
 \begin{equation}
-e_\omega=\omega_d-\omega,\qquad
-I_k=\operatorname{clamp}\left(I_{k-1}+K_{i,\omega}e_\omega T_s,-I_{max},I_{max}\right),
+e_\omega=\omega_d-\omega,\quad
+I_k=\operatorname{clamp}(I_{k-1}+K_{i,\omega}e_\omega T_s,-I_{max},I_{max}),
 \end{equation}
 \begin{equation}
-D_k=-K_{d,\omega}\frac{\omega_k-\omega_{k-1}}{T_s},\qquad
+D_k=-K_{d,\omega}\frac{\omega_k-\omega_{k-1}}{T_s},\quad
 \tau=\operatorname{clamp}(K_{p,\omega}e_\omega+I_k+D_k,-\tau_{max},\tau_{max}).
 \end{equation}
-角度环:
+姿态角环：
 \begin{equation}
-\omega_d=\operatorname{clamp}\left(K_{p,\Theta}(\Theta_d-\Theta),-\omega_{max},\omega_{max}\right).
+\omega_d=\operatorname{clamp}(K_{p,\Theta}(\Theta_d-\Theta),-\omega_{max},\omega_{max}).
 \end{equation}
-HIL 水平速度外环:
+水平速度外环：
 \begin{equation}
-a_{n,d}=K_v(v_{n,d}-v_n)+I_{v,n},\qquad
+a_{n,d}=K_v(v_{n,d}-v_n)+I_{v,n},\quad
 a_{e,d}=K_v(v_{e,d}-v_e)+I_{v,e},
 \end{equation}
 \begin{equation}
-\theta_d=-\arctan(a_{n,d}/g),\qquad \phi_d=\arctan(a_{e,d}/g).
+\theta_d=-\arctan(a_{n,d}/g),\quad \phi_d=\arctan(a_{e,d}/g).
 \end{equation}
-高度外环:
+高度外环：
 \begin{equation}
-a_{z,d}=K_z(z_d-z)+K_{vz}(v_{z,d}-v_z)+I_z,\qquad
+a_{z,d}=K_z(z_d-z)+K_{vz}(v_{z,d}-v_z)+I_z,\quad
 u=u_h+K_u a_{z,d}.
 \end{equation}
-$u_h=1606.4\ \mu$s, $K_u\approx31\ \mu$s/(m$\cdot$s$^{-2}$).
+增益在初始化中固定为：滚转/俯仰 $K_{p,\omega}=0.4$、$K_{i,\omega}=2.0$、$K_{d,\omega}=0$；偏航 $K_{p,\omega}=0.8$、$K_{i,\omega}=4.0$；姿态角 $K_{p,\Theta}=4.0$；高度 $K_z=2.0$、$K_{vz}=3.0$、$K_{iz}=1.0$；水平速度 $K_v=0.8$、$K_{iv}=0.5$。$u_h=1606.4\ \mu$s，$K_u\approx31\ \mu$s/(m$\cdot$s$^{-2}$)。
+
+PID 的核心代码与上述公式逐项对应：
+
+\begin{lstlisting}[language=C,caption={PID 更新（节选，\texttt{Core/Src/app/control/pid.c}）},label={lst:pid}]
+float Pid_Update(Pid* pid, float setpoint, float measurement, float dt) {
+    if (dt <= 0.0f) {
+        return 0.0f;
+    }
+    float error = setpoint - measurement;
+    pid->integral = clampf(pid->integral + pid->ki * error * dt, pid->i_max);
+    float derivative = 0.0f;
+    if (pid->has_prev != 0U) {
+        derivative = -pid->kd * (measurement - pid->prev_measurement) / dt;
+    }
+    pid->prev_measurement = measurement;
+    pid->has_prev = 1U;
+    return clampf(pid->kp * error + pid->integral + derivative, pid->out_max);
+}
+\end{lstlisting}
 
 \subsection{X 型混控}
 
-电机位置为 M1 $(a,a)$, M2 $(-a,a)$, M3 $(-a,-a)$, M4 $(a,-a)$, $a=d/\sqrt2$. 混控矩阵为:
+设 $a=d/\sqrt2$，$q=c/k_T=0.01$ m。四电机位置为 M1 $(a,a)$、M2 $(-a,a)$、M3 $(-a,-a)$、M4 $(a,-a)$。混控矩阵：
 \begin{equation}
 \begin{bmatrix}T\\ \tau_x\\ \tau_y\\ \tau_z\end{bmatrix}
 =
@@ -361,21 +475,49 @@ $u_h=1606.4\ \mu$s, $K_u\approx31\ \mu$s/(m$\cdot$s$^{-2}$).
 a&-a&-a&a\\
 q&-q&q&-q
 \end{bmatrix}
-\begin{bmatrix}T_1\\T_2\\T_3\\T_4\end{bmatrix},
+\begin{bmatrix}T_1\\T_2\\T_3\\T_4\end{bmatrix}.
 \end{equation}
-其中 $q=c/k_T=0.01\ \mathrm{m}$. 分配后对每个电机推力限幅到 $[0,10]\ \mathrm{N}$, 并用实际推力回算总推力与力矩, 置饱和标志.
+分配后对每个电机推力限幅到 $[0,10]$ N，并用实际推力回算总推力与力矩，置饱和标志。代码直接按逆矩阵展开：
 
-\subsection{飞行状态机}
-
-状态机采用两层查表: 事件查状态迁移表, 当前状态查处理函数表. 状态包括 DISARMED, TAKEOFF, HOVER, FORWARD, BACKWARD, TURN\_LEFT\_FORWARD, TURN\_RIGHT\_FORWARD, LAND, FAILSAFE, MANUAL. 故障或 100 ms 内无有效 0x03 时进入 FAILSAFE, 水平姿态并断油门; 故障清除后 RELEASE 转 DISARMED. LAND 支持在触地后解除, 并允许在 LAND 中重新起飞.
+\begin{lstlisting}[language=C,caption={混控分配（节选，\texttt{Core/Src/app/control/mixer.c}）},label={lst:mixer}]
+float t1 = 0.25f * thrust_d - tau_x / (4.0f * a) + tau_y / (4.0f * a) + tau_z / (4.0f * q);
+float t2 = 0.25f * thrust_d - tau_x / (4.0f * a) - tau_y / (4.0f * a) - tau_z / (4.0f * q);
+float t3 = 0.25f * thrust_d + tau_x / (4.0f * a) - tau_y / (4.0f * a) + tau_z / (4.0f * q);
+float t4 = 0.25f * thrust_d + tau_x / (4.0f * a) + tau_y / (4.0f * a) - tau_z / (4.0f * q);
+\end{lstlisting}
 
 \subsection{通信协议}
 
-帧长固定 20 字节, 帧头 0xAA55, 异或校验覆盖整帧. 主要报文如表 \ref{tab:frames} 所示.
+帧长固定 20 字节，帧头 0xAA55，异或校验覆盖整帧。帧结构如图 \ref{fig:frame} 所示。
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[font=\small]
+  \draw (0,0) rectangle (2,0.8) node[midway]{0xAA};
+  \draw (2,0) rectangle (4,0.8) node[midway]{0x55};
+  \draw (4,0) rectangle (6,0.8) node[midway]{LEN};
+  \draw (6,0) rectangle (8,0.8) node[midway]{ID};
+  \draw (8,0) rectangle (10,0.8) node[midway]{CNT};
+  \draw (10,0) rectangle (16,0.8) node[midway]{14 字节载荷};
+  \draw (16,0) rectangle (18,0.8) node[midway]{XOR};
+  \node[below] at (1,0) {1};
+  \node[below] at (3,0) {1};
+  \node[below] at (5,0) {1};
+  \node[below] at (7,0) {1};
+  \node[below] at (9,0) {1};
+  \node[below] at (13,0) {14};
+  \node[below] at (17,0) {1};
+  \node[below] at (9,-0.7) {字节};
+\end{tikzpicture}
+}
+\caption{20 字节帧结构。载荷按报文 ID 解释。}
+\label{fig:frame}
+\end{figure}
 
 \begin{table}[H]
 \centering
-\caption{主要报文}
+\caption{报文定义}
 \label{tab:frames}
 \begin{tabular}{@{}clll@{}}
 \toprule
@@ -391,104 +533,75 @@ ID & 方向 & 内容 & 频率 \\
 \end{tabular}
 \end{table}
 
-HIL 模式下, 0x05/0x06 替代实物传感器; 拔掉串口后, 固件退回 MPU6050 与互补滤波, 控制链不变.
+HIL 模式下，0x05/0x06 替代实物传感器；拔掉串口后，固件退回 MPU6050 与互补滤波，控制链不变。
 
-\subsection{HIL 数据流与延迟}
+\subsection{HIL 接口与时序}
+
+上位机与下位机的数据流如图 \ref{fig:hil} 所示。上行真值由 Gazebo 经桥接进入串口守护进程，再编码为 0x01/0x05/0x06；下行 PWM 由 0x02 解析后发回 Gazebo。延迟定义为 0x01 写出到 0x02 到达的间隔，包含一个 5 ms 控制周期，因此是闭环延迟上界。
 
 \begin{figure}[H]
 \centering
 \begin{tikzpicture}[
-  box/.style={draw, rounded corners, align=center, minimum height=9mm, text width=22mm, fill=green!4, font=\small},
+  box/.style={draw, rounded corners, align=center, minimum height=9mm, text width=24mm, fill=green!4, font=\small},
   arrow/.style={-{Latex[length=1.8mm]}, thick}
 ]
   \node[box] (gz) at (0,0) {Gazebo\\IMU/里程计};
   \node[box] (bridge) at (3.5,0) {ROS-GZ 桥\\ROS 2 话题};
   \node[box] (py) at (7.2,0) {串口桥\\帧编解码};
-  \node[box] (fc) at (11.8,0) {STM32\\控制};
+  \node[box] (fc) at (11.8,0) {下位机\\控制};
   \node[box] (pwm) at (7.2,-2.8) {0x02 PWM\\施加到旋翼};
   \draw[arrow] (gz) -- (bridge);
   \draw[arrow] (bridge) -- (py);
-  \draw[arrow] (py) -- node[above,font=\scriptsize]{USART6} (fc);
-  \draw[arrow] (fc) -- node[right,font=\scriptsize]{0x02} (pwm);
+  \draw[arrow] (py) -- node[above,pos=0.65,font=\scriptsize]{UART6} (fc);
+  \draw[arrow] (fc) -- node[right,font=\scriptsize]{PWM} (pwm);
   \draw[arrow] (pwm) -| (gz);
 \end{tikzpicture}
-\caption{HIL 数据流. 上位机只编码真值并施加 PWM, 不计算控制量.}
+\caption{HIL 数据流。上行是传感器真值，下行是 PWM。}
 \label{fig:hil}
 \end{figure}
 
-延迟定义为上一帧 0x01 写出到 0x02 到达的间隔:
-\begin{equation}
-t_{e2e}=t_{rx,0x02}-t_{tx,0x01},
-\end{equation}
-其中包含一个 5 ms 控制周期, 因此是闭环延迟上界.
+\subsection{上位机 GUI 与 IPC}
 
-\subsection{Qt 控制面板与 IPC}
-
-\texttt{ui:=gui} 时, Gazebo 加载 C++/QML 插件. 插件不打开串口, 通过 Unix socket JSON 发送完整指令状态, 接收 10 Hz 遥测与日志. 面板包含链路状态, 模式按钮, 八方向按住控制, STOP, 速度滑块, 固定帮助页与滚动日志页. 键盘事件在应用级过滤器中处理, 因此聚焦 3D 视图调整视角后仍能用键盘控制; 窗口失活时方向清零. 插件断开时, 守护进程切换到降落模式.
-
-\subsection{故障处理}
-
-固件实现以下故障处理:
-
-\begin{enumerate}[leftmargin=2em]
-  \item IWDG 约 1 s 超时复位; SW2 外部中断永久停止喂狗.
-  \item 0x03 设定帧 100 ms 超时进入 FAILSAFE.
-  \item 仿真传感器 100 ms 超时回退 I2C; I2C 连续失败 20 ms 进入故障.
-  \item 任务心跳失活, 控制任务单周期超时, 通信错误分别置 flags 位并锁存.
-  \item 启动自检覆盖时钟, RTC, IWDG, IMU, PWM; 失败禁止解锁.
-\end{enumerate}
+\texttt{ui:=gui} 时，Gazebo 加载 C++/QML 控制面板。面板不打开串口，通过 Unix socket JSON 发送完整指令状态，接收 10 Hz 遥测与日志。面板包含链路状态、模式按钮、八方向按住控制、STOP、速度滑块、固定帮助页与滚动日志页。键盘在 Gazebo 窗口内全局处理，失焦时方向清零。插件断开时，守护进程切换到降落模式。
 
 \subsection{控制理论分析}
 
-为分析增益与稳定性, 建立连续时间线性化模型\cite{hu}:
+为分析增益与稳定性，建立连续时间线性化模型\cite{hu}：
 \begin{align}
 L_\omega(s)&=\left(K_{p,\omega}+\frac{K_{i,\omega}}{s}+K_{d,\omega}s\right)\frac{1}{Js},\\
 L_\Theta(s)&=\frac{K_{p,\Theta}}{s}G_\omega(s),\\
 L_z(s)&=\left(K_z+K_{vz}s+\frac{K_{iz}}{s}\right)\frac{1}{s^2},\\
 L_v(s)&=\left(K_v+\frac{K_{iv}}{s}\right)\frac{G_\Theta(s)}{s}.
 \end{align}
-其中 $G_\omega=L_\omega/(1+L_\omega)$, $G_\Theta=L_\Theta/(1+L_\Theta)$.
-
-根轨迹按标准环路增益定义:
-\begin{equation}
-1+KL(s)=0\quad\Longleftrightarrow\quad D(s)+KN(s)=0.
-\end{equation}
-$K=0$ 从开环极点出发, $K\to\infty$ 终止于开环零点.
-
-频率裕度按胡寿松定义\cite{hu}:
+根轨迹按标准环路增益定义 $1+KL(s)=0$，$K=0$ 从开环极点出发，$K\to\infty$ 终止于开环零点。频率裕度按胡寿松定义\cite{hu}：
 \begin{align}
-\omega_c&:\ |L(j\omega_c)|=1,\\
-\omega_g&:\ \angle L(j\omega_g)=-180^\circ,\\
+\omega_c&:\ |L(j\omega_c)|=1,\quad \omega_g:\ \angle L(j\omega_g)=-180^\circ,\\
 \gamma&=180^\circ+\angle L(j\omega_c),\\
-GM&=\frac{1}{|L(j\omega_g)|},\\
-R'&=1-|L(j\omega_g)|=1-\frac{1}{GM},\\
-R&=20\lg GM\ \mathrm{dB}.
+GM&=\frac{1}{|L(j\omega_g)|},\quad R'=1-|L(j\omega_g)|,\quad R=20\lg GM.
 \end{align}
-稳定时 $GM>1$, $R'>0$, $R>0$; 无相位穿越时 $GM\to\infty$, $R'\to1$, $R\to+\infty$.
-
-阶跃指标包括上升时间 $t_r$, 峰值时间 $t_p$, 超调 $\sigma\%$, 调节时间 $t_s$ 与稳态误差 $e_{ss}$; 主导极点给出
+阶跃指标包括 $t_r,t_p,\sigma\%,t_s,e_{ss}$；主导极点给出
 \begin{equation}
-\zeta=-\frac{\sigma}{\omega_n},\qquad
-\omega_n=\sqrt{\sigma^2+\omega_d^2},\qquad
+\zeta=-\frac{\sigma}{\omega_n},\quad
+\omega_n=\sqrt{\sigma^2+\omega_d^2},\quad
 \omega_d=\omega_n\sqrt{1-\zeta^2}.
 \end{equation}
-二阶近似:
+二阶近似：
 \begin{equation}
-\sigma\%=\exp\left(-\frac{\pi\zeta}{\sqrt{1-\zeta^2}}\right)\times100\%,\qquad
+\sigma\%=\exp\left(-\frac{\pi\zeta}{\sqrt{1-\zeta^2}}\right)\times100\%,\quad
 t_s\approx\frac{4}{\zeta\omega_n}.
 \end{equation}
 
 \section{实现与验证}
 
-\subsection{构建资源}
+\subsection{构建与资源}
 
-冻结时固件构建结果为 RAM 19404 B (14.8\%) 与 Flash 39932 B (7.8\%). 两个数值均远低于 STM32F407VET6 的 128 KB RAM 与 512 KB Flash.
+下位机构建命令为 \texttt{pio run}，当前版本 RAM 19404 B（14.8\%），Flash 39932 B（7.8\%）。上位机构建命令为 \texttt{colcon build --symlink-install}，启动命令为 \texttt{ros2 launch flightctrl\_hil hil.launch.py}。
 
-\subsection{基础功能与协议}
+\subsection{协议与基础功能}
 
 \begin{table}[H]
 \centering
-\caption{基础功能与协议实测}
+\caption{基础功能与协议结果}
 \label{tab:basicresults}
 \begin{tabularx}{\textwidth}{@{}l X l@{}}
 \toprule
@@ -504,21 +617,19 @@ IMU 断连 & 20 ms 内进入 FAILSAFE & M5 日志 \\
 \end{tabularx}
 \end{table}
 
-\subsection{姿态估计}
+\subsection{姿态与控制结果}
 
-600 s 静置采集含 597 个唯一时间戳样本. 滚转与俯仰标准差为 $0.163^\circ$ 与 $0.022^\circ$, 低于 $0.5^\circ$ 判据. 偏航只记录, 不作绝对精度判据.
-
-\subsection{HIL 控制结果}
+600 s 静置采集含 597 个唯一时间戳样本，滚转/俯仰标准差为 $0.163^\circ$ 与 $0.022^\circ$。HIL 控制结果如下：
 
 \begin{table}[H]
 \centering
-\caption{HIL 控制验证}
+\caption{HIL 控制结果}
 \label{tab:hilresults}
 \begin{tabularx}{\textwidth}{@{}l X@{}}
 \toprule
 项目 & 结果 \\
 \midrule
-起飞与悬停 & 状态 0$\to$1$\to$2, 悬停高度 0.77--0.87 m (早期批次) \\
+起飞与悬停 & 状态 0$\to$1$\to$2, 悬停高度 0.77--0.87 m（早期批次） \\
 速度跟踪 & 指令 0.3 m/s, 5 s 内升至 0.25 m/s, 无振荡 \\
 地面降落 & 0.80 至 0.16 m 约 0.38 m/s, 触地解除 \\
 高台起降 & 0.29 m 平台着陆后解除, 可再次起飞 \\
@@ -531,15 +642,13 @@ IMU 断连 & 20 ms 内进入 FAILSAFE & M5 日志 \\
 \end{tabularx}
 \end{table}
 
-600 s 日志为 \texttt{FlightCtrl\_Gazebo/experiments/logs/m7/hold\_600.log}. 与早期批次的高度差异来自高度参考锁存与阻尼参数调整, 冻结文档以 600 s 批次为准.
-
 \subsection{控制分析结果}
 
-采用第 4.9 节模型, 五个回路的缺省参数分析如表 \ref{tab:controlanalysis} 所示.
+采用第 4.11 节模型，五个回路的分析结果如下：
 
 \begin{table}[H]
 \centering
-\caption{缺省参数下的连续模型分析}
+\caption{控制回路分析}
 \label{tab:controlanalysis}
 \begin{tabular}{@{}lccccc@{}}
 \toprule
@@ -554,92 +663,56 @@ IMU 断连 & 20 ms 内进入 FAILSAFE & M5 日志 \\
 \end{tabular}
 \end{table}
 
-分析表明: 角速度环带宽 20.6 rad/s, 为 200 Hz 采样的 1/61; 姿态环较保守; 高度环最慢; 速度环相角裕度最低, 模型预测超调偏大, 但 HIL 实测 0.3 m/s 跟踪无振荡, 原因是模型未包含倾角与角速度限幅, 饱和截断了超调. M4 实测滚转阶跃超调 46.1\%, 高于模型预测, 说明采样, 延迟或执行器动态不可忽略; 该偏差在冻结时保留.
-
-\subsection{需求覆盖与质量}
-
-\begin{table}[H]
-\centering
-\caption{需求覆盖情况}
-\label{tab:coverage}
-\begin{tabularx}{\textwidth}{@{}l X l@{}}
-\toprule
-类别 & 要求 & 状态 \\
-\midrule
-基础运行 & 168 MHz, RTC, 三级周期, 计数器, LED, 看门狗, USART6, MPU6050, USART1 日志, 重启计数 & 已覆盖 \\
-基础运行 & TF 卡记录 & 不实现 \\
-基础运行 & SW1 外部中断异常注入 & 功能覆盖, 轮询实现 \\
-控制闭环 & 姿态闭环, 垂直起飞, 串口交互, 状态日志 & 已覆盖 \\
-控制闭环 & 仿真断链 LED 异常 & 运行期断链覆盖 \\
-\bottomrule
-\end{tabularx}
-\end{table}
-
-超额完成项包括: 速度/高度外环, 失效保护, 600 s HIL, 障碍物世界, Qt 面板, 控制分析工具与 20 项主机测试.
+角速度环带宽 20.6 rad/s，为 200 Hz 采样的 1/61；姿态环较保守；高度环最慢；速度环相角裕度最低，模型预测超调偏大，但 HIL 实测 0.3 m/s 跟踪无振荡，原因是模型未包含倾角与角速度限幅，饱和截断了超调。M4 实测滚转阶跃超调 46.1\%，高于模型预测，说明采样、延迟或执行器动态不可忽略；该偏差作为已知限制保留。
 
 \subsection{GUI 与工具验证}
 
-Qt 面板已在 Gazebo 主窗口内实际加载, 能显示链路, 模式, 状态, 高度, 速度, PWM 与日志; 点击模式按钮可切换模式; 键盘事件在 3D 视图聚焦时仍有效. 面板断开后守护进程切换降落. 主机测试覆盖混控力矩回算, PID 方向, FSM 起飞/悬停/前进/左转/故障/解除迁移, 20 项全部通过.
+Qt 面板已在 Gazebo 主窗口内实际加载，能显示链路、模式、状态、高度、速度、PWM 与日志；点击模式按钮可切换模式；键盘事件在 3D 视图聚焦时仍有效。主机测试覆盖混控力矩回算、PID 方向、FSM 起飞/悬停/前进/左转/故障/解除迁移，20 项全部通过。
 
 \section{讨论}
 
 \subsection{优点}
 
 \begin{enumerate}[leftmargin=2em]
-  \item 覆盖广: 基础运行, 协议, 估计, 控制, 故障处理, HIL, GUI 与分析工具形成闭环.
-  \item 质量高: 所有关键参数有文档与日志, 硬件资源, 时序, 增益与失效策略可追溯.
-  \item 产品级规范: 两仓库解耦, 协议单一来源, 头文件与源文件注释, 静态检查, 复现文档与冻结状态.
-  \item 原理驱动: 任务周期, 互补滤波, 串级 PID, 混控矩阵, 根轨迹与 Bode 裕度均有公式与推导.
-  \item RTOS 应用: 固定周期, 优先级, 心跳, 临界区, 栈溢出钩子与看门狗协同.
+  \item 覆盖完整：基础运行、协议、估计、控制、故障处理、HIL、GUI 与分析工具形成闭环。
+  \item 质量可追溯：关键参数有文档与日志，硬件资源、时序、增益与失效策略可复现。
+  \item 解耦清晰：两仓库独立，协议单一来源，GUI 不接触串口与控制律。
+  \item 原理驱动：任务周期、互补滤波、串级 PID、混控矩阵、根轨迹与 Bode 裕度均有公式。
+  \item RTOS 应用：固定周期、优先级、心跳、临界区、栈溢出钩子与看门狗协同。
 \end{enumerate}
 
 \subsection{局限}
 
 \begin{enumerate}[leftmargin=2em]
-  \item M4 滚转阶跃超调 46.1\%, 未达到 20\% 内部判据; 模型未充分覆盖延迟与执行器动态.
-  \item 六轴 IMU 无绝对偏航参考, 偏航只作相对积分.
-  \item 控制分析为连续时间线性化模型, 不含采样, 饱和与电机滞后.
-  \item SW1 采用轮询而非 EXTI, 是原始需求的实现偏差.
-  \item TF 卡记录未实现.
+  \item 滚转阶跃超调 46.1\%，未达到 20\% 内部判据；模型未充分覆盖延迟与执行器动态。
+  \item 六轴 IMU 的偏航角没有绝对参考，只作相对积分。
+  \item 控制分析为连续时间线性化模型，不含采样、饱和与电机滞后。
+  \item SW1 采用轮询而非 EXTI，是原始需求的实现偏差。
+  \item TF 卡记录未实现。
 \end{enumerate}
-
-\subsection{工程经验}
-
-控制权必须留在下位机; 上位机只应施加 PWM. 协议应保持单一实现, 否则 C++ 与 Python 两套代码会漂移. 单窗口交互与故障隔离可以通过"GUI 插件 + 独立守护进程"同时获得, 不必把串口搬进 GUI. 实验日志与冻结状态使后续维护能区分"设计意图", "实测结果"与"已知偏差".
-
-\section{结论}
-
-本工作完成了一个可独立运行的四旋翼飞控固件与配套 HIL 仿真环境. 固件在 STM32F407 上以 FreeRTOS 实现 200 Hz 控制, 覆盖姿态估计, 串级控制, 混控, 状态机, 故障处理与时间戳日志. 仿真环境用 Gazebo 提供物理与传感器真值, 用 20 字节帧与飞控闭环, 并通过 C++/QML 面板实现单窗口操作. 实测的协议, 姿态, 控制与 600 s HIL 数据满足冻结时的验收判据; 必做功能除 SW1 EXTI 的实现偏差外均已覆盖, TF 卡记录不实现.
 
 \section{总结与展望}
 
-\subsection{总结}
+本工作完成了下位机飞控固件与上位机 HIL 仿真环境。下位机在 STM32F407 上以 FreeRTOS 实现 200 Hz 控制，覆盖姿态估计、串级控制、混控、状态机、故障处理与时间戳日志；上位机用 Gazebo 提供物理与传感器真值，用 20 字节帧与飞控闭环，并通过 C++/QML 面板实现单窗口操作。协议、姿态、控制与 600 s HIL 数据满足验收判据。
 
-本报告给出了从需求, 架构, 方法到验证的完整技术链条. 两个仓库的文档, 代码, 实验日志与冻结状态保持一致: 固件负责控制, 仿真负责物理, GUI 负责交互, 工具负责分析与检查. 关键结果可复现: 固件构建, 主机测试, HIL 600 s 悬停, 控制分析与 GUI 操作均有对应命令或日志.
-
-\subsection{展望}
-
-后续工作可按优先级开展:
-\begin{enumerate}[leftmargin=2em]
-  \item 在台架或 HIL 中重测滚转阶跃, 加入电机一阶滞后与采样延迟, 解释 46.1\% 超调并重新整定.
-  \item 增加磁力计或视觉航向, 使偏航具备绝对参考.
-  \item 将 SW1 改为 EXTI, 或明确保留轮询作为去抖策略.
-  \item 扩展 HIL 场景: 风扰, 电机失效, 通信丢包与高台边缘着陆.
-  \item 把控制分析工具与 HIL 日志自动关联, 形成参数扫描与实验回归.
-\end{enumerate}
+后续工作包括：在台架或 HIL 中重测滚转阶跃，加入电机一阶滞后与采样延迟，解释 46.1\% 超调并重新整定；增加磁力计或视觉航向，使偏航具备绝对参考；将 SW1 改为 EXTI，或明确保留轮询作为去抖策略；扩展风扰、电机失效、通信丢包与高台边缘着陆场景；把控制分析工具与 HIL 日志自动关联，形成参数扫描与实验回归。
 
 \section{代码可用性}
 
-两个仓库均采用 Apache License 2.0, 代码与文档可直接获取.
+两个仓库均采用 Apache License 2.0，代码与文档可直接获取：
 
 \begin{itemize}[leftmargin=2em]
-  \item 固件: \url{https://github.com/HoseaChern/FlightCtrl_STM32}. 构建: \texttt{pio run}; 烧录: \texttt{pio run -t upload}; 控制分析: \texttt{python3 tools/control\_analysis.py --loop attitude}.
-  \item 仿真: \url{https://github.com/HoseaChern/FlightCtrl_Gazebo}. 构建: \texttt{colcon build --symlink-install}; 终端 HIL: \texttt{ros2 launch flightctrl\_hil hil.launch.py port:=\$DEV ui:=terminal}; 单窗口 GUI: \texttt{ros2 launch flightctrl\_hil hil.launch.py port:=\$DEV ui:=gui headless:=false}.
-  \item 实验数据: 固件日志在 \texttt{FlightCtrl\_STM32/experiments/logs/}, HIL 日志在 \texttt{FlightCtrl\_Gazebo/experiments/logs/}; 600 s 悬停数据为 \texttt{m7/hold\_600.log}.
+  \item 下位机：\url{https://github.com/HoseaChern/FlightCtrl_STM32}。构建：\texttt{pio run}；烧录：\texttt{pio run -t upload}；控制分析：\texttt{python3 tools/control\_analysis.py --loop attitude}。
+  \item 上位机：\url{https://github.com/HoseaChern/FlightCtrl_Gazebo}。构建：\texttt{colcon build --symlink-install}；终端 HIL：\texttt{ros2 launch flightctrl\_hil hil.launch.py port:=\$DEV ui:=terminal}；单窗口 GUI：\texttt{ros2 launch flightctrl\_hil hil.launch.py port:=\$DEV ui:=gui headless:=false}。
+  \item 实验数据：固件日志在 \texttt{FlightCtrl\_STM32/experiments/logs/}，HIL 日志在 \texttt{FlightCtrl\_Gazebo/experiments/logs/}；600 s 悬停数据为 \texttt{m7/hold\_600.log}。
 \end{itemize}
 
 \begin{thebibliography}{99}
-\raggedright
+\bibitem{fwrepo}
+HoseaChern. FlightCtrl\_STM32: STM32F407 quadrotor flight-control firmware. \url{https://github.com/HoseaChern/FlightCtrl_STM32}, 2026.
+
+\bibitem{simrepo}
+HoseaChern. FlightCtrl\_Gazebo: Gazebo Harmonic HIL environment. \url{https://github.com/HoseaChern/FlightCtrl_Gazebo}, 2026.
 
 \bibitem{gazebo}
 Open Robotics. Gazebo Harmonic documentation. \url{https://gazebosim.org/docs/harmonic/}, 2026.
@@ -658,9 +731,6 @@ InvenSense. MPU-6000 and MPU-6050 Product Specification. \url{https://invensense
 
 \bibitem{freertos}
 FreeRTOS. The FreeRTOS Kernel Book, chapter 7: Interrupt Management. \url{https://github.com/FreeRTOS/FreeRTOS-Kernel-Book/blob/main/ch07.md}, 2026.
-
-\bibitem{freertosheap}
-FreeRTOS. heap\_4 memory manager source. \url{https://github.com/FreeRTOS/FreeRTOS-Kernel/blob/main/portable/MemMang/heap_4.c}, 2026.
 
 \bibitem{stm32}
 STMicroelectronics. STM32F407VE datasheet. \url{https://www.st.com/resource/en/datasheet/stm32f407ve.pdf}, 2026.
@@ -685,10 +755,6 @@ PX4. Multicopter PID Tuning Guide (Manual/Basic). \url{https://docs.px4.io/main/
 
 \bibitem{hu}
 胡寿松. 自动控制原理. 北京: 科学出版社, 2019.
-
-\bibitem{markdownlint}
-David Anson. markdownlint rules. \url{https://github.com/DavidAnson/markdownlint/blob/main/doc/Rules.md}, 2026.
-
 \end{thebibliography}
 
 \end{document}
