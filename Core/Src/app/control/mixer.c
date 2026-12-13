@@ -1,7 +1,17 @@
+/**
+ * @file mixer.c
+ * @brief X 型四旋翼混控实现.
+ *
+ * 推力模型 $T_i = k_T (u_i-1000)^2$, 反扭矩 $Q_i = c (u_i-1000)^2$,
+ * 单位推力反扭矩臂 $q = c/k_T$. 混控矩阵由四个电机位置推导, 分配后
+ * 对每个电机推力限幅, 并用实际推力回算总推力与三轴力矩.
+ */
+
 #include "app/control/mixer.h"
 
 #include <math.h>
 
+/** @brief 区间限幅. */
 static float clampf(float value, float low, float high) {
     if (value < low) {
         return low;
@@ -12,11 +22,13 @@ static float clampf(float value, float low, float high) {
     return value;
 }
 
+/** @brief 总油门到总推力: 四旋翼总推力与归一化油门平方成正比. */
 float Mixer_ThrottleToThrust(float throttle_us) {
     float delta = clampf(throttle_us - 1000.0f, 0.0f, 1000.0f);
     return 4.0f * MIXER_THRUST_K * delta * delta;
 }
 
+/** @brief 单电机推力到脉宽, 为推力模型的反函数. */
 float Mixer_ThrustToPulse(float thrust) {
     if (thrust <= 0.0f) {
         return 1000.0f;
@@ -25,6 +37,11 @@ float Mixer_ThrustToPulse(float thrust) {
     return clampf(pulse, 1000.0f, 2000.0f);
 }
 
+/** @brief 按 X 型布局把总推力与三轴力矩分配到四个电机.
+ *
+ * 系数矩阵的逆给出四个电机推力; 先记录是否饱和, 再逐个限幅到 [0, 10] N,
+ * 最后用限幅后的推力回算实际总推力与力矩, 供状态标志使用.
+ */
 void Mixer_Mix(float thrust_d, float tau_x, float tau_y, float tau_z, MixerOutput* out) {
     const float a = MIXER_ARM_A;
     const float q = MIXER_YAW_ARM;

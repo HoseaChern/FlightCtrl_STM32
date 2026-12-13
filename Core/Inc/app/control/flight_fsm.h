@@ -1,3 +1,11 @@
+/**
+ * @file flight_fsm.h
+ * @brief 飞行状态机接口.
+ *
+ * 状态机只输出期望姿态与油门, 不包含 PID 与混控. 状态迁移由 0x03 指令
+ * mode 映射为事件后查表完成; 故障或设定超时强制进入 FAILSAFE.
+ */
+
 #ifndef APP_CONTROL_FLIGHT_FSM_H
 #define APP_CONTROL_FLIGHT_FSM_H
 

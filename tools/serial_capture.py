@@ -1,4 +1,16 @@
-"""Capture complete ASCII log lines from a serial port for a fixed duration."""
+"""Capture complete ASCII log lines from USART1 for a fixed duration.
+
+USART1 carries timestamped firmware logs rather than binary frames. This tool
+reassembles lines split across reads, optionally keeps only selected prefixes
+([BOOT], [KEY], [FSM], [STAT]) and can drop consecutive duplicates caused by
+periodic summaries.
+
+Usage:
+    python3 tools/serial_capture.py --port /dev/ttyUSB0 --baud 115200 \
+        --seconds 600 --out experiments/run/m7.log --prefix '[BOOT],[KEY],[FSM],[STAT]'
+
+Used by the M2/M3/M7 reproduction steps in docs/reproduction.md.
+"""
 
 import argparse
 import time
@@ -7,6 +19,7 @@ import serial
 
 
 def main() -> int:
+    """Read until the deadline and write filtered ASCII lines to --out."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", required=True)
     parser.add_argument("--baud", type=int, required=True)
@@ -28,6 +41,7 @@ def main() -> int:
     try:
         with open(args.out, "w", encoding="ascii", newline="") as f:
             while time.monotonic() < deadline:
+                # Read whatever is available; a 0-byte read still respects timeout.
                 data = ser.read(ser.in_waiting or 1)
                 if not data:
                     continue

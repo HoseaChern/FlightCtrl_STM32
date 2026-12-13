@@ -1,3 +1,10 @@
+/**
+ * @file pid.h
+ * @brief 单轴 PID 控制器.
+ *
+ * 积分项带限幅, 微分作用在测量值上以避免设定值阶跃冲击, 输出限幅.
+ */
+
 #ifndef APP_CONTROL_PID_H
 #define APP_CONTROL_PID_H
 

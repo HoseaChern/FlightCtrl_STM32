@@ -1,3 +1,11 @@
+/**
+ * @file mixer.h
+ * @brief X 型四旋翼混控接口.
+ *
+ * 输入为期望总推力与三轴力矩, 输出四个电机推力并置饱和标志. 推力与
+ * 脉宽满足 $T = k_T (u-1000)^2$, 反扭矩由 $q = c/k_T$ 折算.
+ */
+
 #ifndef APP_CONTROL_MIXER_H
 #define APP_CONTROL_MIXER_H
 

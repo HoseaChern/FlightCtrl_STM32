@@ -1,3 +1,11 @@
+/**
+ * @file app_config.h
+ * @brief 应用层周期, 分频与版本号.
+ *
+ * 控制周期 5 ms 对应 200 Hz; 10 ms 用于降低负载. 慢循环由 50 ms 状态任务
+ * 二分频得到 100 ms, 5 s 汇总由 1 s 日志任务五分频得到.
+ */
+
 #ifndef APP_CONFIG_H
 #define APP_CONFIG_H
 

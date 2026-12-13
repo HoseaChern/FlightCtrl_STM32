@@ -4,6 +4,8 @@
 
 以 STM32F407VET6 为核心的四旋翼飞控固件. 固件独立运行完整控制链: MPU6050 原始数据读取, 姿态估计, 串级 PID, X 型混控与四路 PWM 输出, 以及看门狗与失效保护.
 
+**项目状态**: 冻结 (2026-12-13). 功能与文档不再扩展; 后续仅修复阻断性问题. 冻结时已知偏差: M4 滚转阶跃超调 46.1%, 未达到 20% 内部判据; M7 600 s HIL 已通过.
+
 **项目定位**: 本仓库即飞控本体, 可独立构建, 烧录与实飞. 实飞时传感器来自 MPU6050, 执行器为电调; 仿真时由 `FlightCtrl_Gazebo` 仓库提供 Gazebo 物理模型与 IMU 原始数据, 固件代码不变, 只替换传感器来源与执行器作用点.
 
 ## 两个仓库的角色
@@ -45,12 +47,32 @@
 | 通信协议 (M1) | 已完成 | 2000 帧 0 校验错误, 见 [实验文档](docs/experiments.md) |
 | 姿态估计 (M2) | 已完成 | 600 s 静置滚转/俯仰标准差 0.163°/0.022°; 偏航仅记录 |
 | 基础运行功能 (M3) | 已完成 | 固件 0.3.3 重做: 计数器, RTC 持久化, 按键, 自检 `0x58`/`0x00`, 5 s 汇总, `0x04` 100 ms |
-| 控制与混控 (M4) | 进行中 | 函数指针 FSM, PID, 混控与电机映射; HIL 起飞, 悬停, 速度跟踪, 地面与高台降落通过; 阶跃响应待重测 |
+| 控制与混控 (M4) | 已完成 (有已知偏差) | 函数指针 FSM, PID, 混控与电机映射; HIL 起飞, 悬停, 速度跟踪, 地面与高台降落通过; 阶跃超调 46.1% 超过 20% 判据, 冻结时保留 |
 | 故障处理 (M5) | 已完成 | SW2 停狗, 重启计数, 任务失活, 控制超时, 通信错误与启动自检已实现并台架验证 |
 | HIL 框架构建 (M6) | 已完成 | 框架位于 `FlightCtrl_Gazebo` 仓库, 构建, 世界加载与桥接自检通过 |
 | 硬件在环与冻结 (M7) | 已完成 | 位姿/速度接口, 速度跟踪, 地面与高台起降已验证; 600 s 连续悬停高度 0.80-0.82 m, 延迟 0.02-0.04 ms, 无 FAILSAFE; 结果见 `FlightCtrl_Gazebo` 仓库 `docs/experiments.md` |
 
 阶段与验收见 [复现文档](docs/reproduction.md).
+
+## 功能主线
+
+1. 四任务调度: 控制 5 ms, 通信 1 ms, 状态 50 ms, 日志 1 s; 慢循环 100 ms 与 5 s 汇总由分频得到.
+2. 传感器与估计: MPU6050 原始六轴读取, 互补滤波滚转/俯仰, 陀螺积分偏航.
+3. 控制: 姿态角环, 角速度 PI(D), 速度/高度外环, X 型混控, 200 Hz PWM.
+4. 状态机: DISARMED, TAKEOFF, HOVER, MANUAL, LAND, FAILSAFE; 设定超时 100 ms.
+5. 基础运行: 0-9999 计数器, RTC 时间与重启计数, 三路按键, LED 心跳, USART1 时间戳日志.
+6. 协议: USART6 20 字节帧; 0x03 指令, 0x01/0x05/0x06 传感器, 0x02/0x04 遥测与状态.
+
+## 工具栏
+
+| 工具 | 用途 | 使用或调用方 |
+| --- | --- | --- |
+| `tools/serial_ports.py` | 按 VID:PID 解析 USART1/6 适配器 | `python3 tools/serial_ports.py hil`; 复现命令与 Gazebo launch 使用 |
+| `tools/serial_capture.py` | 采集 USART1 ASCII 日志并按前缀过滤 | `--port/--baud/--seconds/--out`; M2/M3/M7 复现步骤 |
+| `tools/protocol_check.py` | 注入 0x03 并统计 0x02/0x04 的丢帧, 间隔, 校验错误 | M1/M3/M5 验收, 见复现文档 |
+| `tools/control_analysis.py` | 连续域回路分析, 零极点/根轨迹/Bode/阶跃指标 | 见 [控制分析](docs/control_analysis.md) |
+| `tests/host/test_m4.c` | 主机侧混控, PID 与 FSM 单元测试 | `docs/reproduction.md` 第 5 节 |
+| `add_fpu_link_flags.py` | 为 PlatformIO 注入硬浮点链接参数 | `platformio.ini` 的 extra_scripts |
 
 ## 快速自检
 

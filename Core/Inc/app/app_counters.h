@@ -1,3 +1,11 @@
+/**
+ * @file app_counters.h
+ * @brief 0-9999 回绕的运行计数器.
+ *
+ * 计数对象: 快循环, 慢循环, 秒循环, 发送报文, 接收正确报文. 读取与自增
+ * 均在任务上下文使用, 供 0x04 慢循环状态帧与 USART1 5 s 汇总使用.
+ */
+
 #ifndef APP_COUNTERS_H
 #define APP_COUNTERS_H
 

@@ -1,3 +1,12 @@
+/**
+ * @file uart_protocol.c
+ * @brief USART6 20 字节定长帧的接收, 解析, 组帧与发送.
+ *
+ * 接收使用 DMA 循环缓冲 + 空闲中断, 再搬入软件环形缓冲; 解析器按
+ * 帧头, 长度, 载荷, 异或校验状态机推进. 发送使用 4 深队列与 DMA.
+ * 四个报文槽 (0x06/0x05/0x01/0x03) 各自检查 CNT 连续性统计丢帧.
+ */
+
 #include "app/protocol/uart_protocol.h"
 
 #include <string.h>
@@ -57,15 +66,18 @@ static uint8_t status_cnt;
 static uint8_t sensor_streak;
 static uint32_t sensor_last_tick;
 
+/** @brief 小端两字节转无符号 16 位. */
 static uint16_t rd_u16(const uint8_t* p) {
     return (uint16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8));
 }
 
+/** @brief 无符号 16 位按小端写入两字节. */
 static void wr_u16(uint8_t* p, uint16_t v) {
     p[0] = (uint8_t)(v & 0xFFU);
     p[1] = (uint8_t)(v >> 8);
 }
 
+/** @brief 向软件环形缓冲区压入一个字节, 满时计入 overflow. */
 static void ring_push(uint8_t byte) {
     uint16_t next = (uint16_t)((ring_head + 1U) & UART_RING_MASK);
     if (next == ring_tail) {
@@ -76,12 +88,18 @@ static void ring_push(uint8_t byte) {
     ring_head = next;
 }
 
+/** @brief 把 DMA 循环缓冲的一段搬到软件环形缓冲. */
 static void ring_push_range(uint16_t start, uint16_t len) {
     for (uint16_t i = 0U; i < len; i++) {
         ring_push(rx_dma_buf[(start + i) % UART_RX_DMA_SIZE]);
     }
 }
 
+/** @brief 按报文 ID 分发已校验帧.
+ *
+ * 0x06 姿态, 0x05 位姿与 0x01 IMU 在临界区写入共享结构; 0x03 指令直接
+ * 覆盖; 之后检查 CNT 连续性并更新接收计数.
+ */
 static void dispatch_frame(void) {
     uint8_t id = frame[3];
     uint8_t cnt = frame[4];
@@ -154,6 +172,7 @@ static void dispatch_frame(void) {
     AppCounters_Increment(APP_COUNTER_RX);
 }
 
+/** @brief 单字节接收状态机, 校验通过后调用 dispatch_frame. */
 static void rx_byte(uint8_t byte) {
     switch (rx_state) {
     case RX_HEAD1:
@@ -205,6 +224,7 @@ static void rx_byte(uint8_t byte) {
     }
 }
 
+/** @brief 配置 USART6 RX/TX DMA, 中断与接收状态. */
 void UartProtocol_Init(void) {
     __HAL_RCC_DMA2_CLK_ENABLE();
 
@@ -254,6 +274,7 @@ void UartProtocol_Init(void) {
     }
 }
 
+/** @brief 把软件环形缓冲中的字节送入解析状态机. */
 void UartProtocol_Process(void) {
     while (ring_tail != ring_head) {
         uint8_t byte = ring_buf[ring_tail];
@@ -262,6 +283,7 @@ void UartProtocol_Process(void) {
     }
 }
 
+/** @brief 计算并填写异或校验字节. */
 static void tx_finalize(uint8_t frame[UART_PROTO_FRAME_LEN]) {
     frame[UART_PROTO_FRAME_LEN - 1U] = 0U;
     for (uint16_t i = 0U; i < (UART_PROTO_FRAME_LEN - 1U); i++) {
@@ -269,6 +291,7 @@ static void tx_finalize(uint8_t frame[UART_PROTO_FRAME_LEN]) {
     }
 }
 
+/** @brief 把完整帧压入发送队列, 满时计入 tx_drop 并丢弃. */
 static void tx_enqueue(const uint8_t frame[UART_PROTO_FRAME_LEN]) {
     taskENTER_CRITICAL();
     uint8_t next = (uint8_t)((tx_head + 1U) & UART_TX_QUEUE_MASK);
@@ -283,6 +306,7 @@ static void tx_enqueue(const uint8_t frame[UART_PROTO_FRAME_LEN]) {
     taskEXIT_CRITICAL();
 }
 
+/** @brief 队列非空且串口空闲时启动一次 DMA 发送. */
 void UartProtocol_ProcessTx(void) {
     if (tx_busy != 0U || huart6.gState != HAL_UART_STATE_READY) {
         return;
@@ -304,6 +328,7 @@ void UartProtocol_ProcessTx(void) {
     }
 }
 
+/** @brief 组装 0x02 遥测帧: 四路 PWM, 控制模式, flags, 接收计数与控制耗时. */
 void UartProtocol_SendTelemetry(
     const uint16_t pwm_us[4], uint8_t mode, uint8_t flags, uint16_t ctrl_time_100us
 ) {
@@ -325,6 +350,7 @@ void UartProtocol_SendTelemetry(
     tx_enqueue(frame);
 }
 
+/** @brief 组装 0x04 状态帧: 五个计数器, 状态与 flags. */
 void UartProtocol_SendStatus(uint8_t state, uint8_t flags) {
     uint16_t counters[APP_COUNTER_COUNT];
     AppCounters_Snapshot(counters);
@@ -347,6 +373,7 @@ void UartProtocol_SendStatus(uint8_t state, uint8_t flags) {
     tx_enqueue(frame);
 }
 
+/** @brief 复制最近一帧 0x01 IMU, 从未收到时返回 0. */
 uint8_t UartProtocol_GetSensor(UartProtocolSensor* out) {
     taskENTER_CRITICAL();
     *out = sensor;
@@ -355,6 +382,7 @@ uint8_t UartProtocol_GetSensor(UartProtocolSensor* out) {
     return (tick != 0U) ? 1U : 0U;
 }
 
+/** @brief 复制最近一帧 0x06 姿态, 超时或从未收到返回 0. */
 uint8_t UartProtocol_GetAttitude(UartProtocolAttitude* out) {
     uint8_t valid;
     taskENTER_CRITICAL();
@@ -367,6 +395,7 @@ uint8_t UartProtocol_GetAttitude(UartProtocolAttitude* out) {
     return 1U;
 }
 
+/** @brief 复制最近一帧 0x05 位姿, 超时或从未收到返回 0. */
 uint8_t UartProtocol_GetPose(UartProtocolPose* out) {
     uint8_t valid;
     taskENTER_CRITICAL();
@@ -379,6 +408,7 @@ uint8_t UartProtocol_GetPose(UartProtocolPose* out) {
     return 1U;
 }
 
+/** @brief 返回最近一帧位姿的年龄, 单位 ms. */
 uint32_t UartProtocol_GetPoseAgeMs(void) {
     uint32_t age;
     taskENTER_CRITICAL();
@@ -387,6 +417,7 @@ uint32_t UartProtocol_GetPoseAgeMs(void) {
     return age;
 }
 
+/** @brief 复制最近一帧 0x03 指令, 从未收到时返回 0. */
 uint8_t UartProtocol_GetSetpoint(UartProtocolSetpoint* out) {
     taskENTER_CRITICAL();
     *out = setpoint;
@@ -395,6 +426,7 @@ uint8_t UartProtocol_GetSetpoint(UartProtocolSetpoint* out) {
     return (tick != 0U) ? 1U : 0U;
 }
 
+/** @brief 返回最近一帧 IMU 的年龄; 从未收到返回 0xFFFFFFFF. */
 uint32_t UartProtocol_GetSensorAgeMs(void) {
     taskENTER_CRITICAL();
     uint32_t tick = sensor.tick;
@@ -405,6 +437,7 @@ uint32_t UartProtocol_GetSensorAgeMs(void) {
     return xTaskGetTickCount() - tick;
 }
 
+/** @brief 返回最近一帧指令的年龄; 从未收到返回 0xFFFFFFFF. */
 uint32_t UartProtocol_GetSetpointAgeMs(void) {
     taskENTER_CRITICAL();
     uint32_t tick = setpoint.tick;
@@ -415,6 +448,10 @@ uint32_t UartProtocol_GetSetpointAgeMs(void) {
     return xTaskGetTickCount() - tick;
 }
 
+/** @brief 判断 HIL IMU 是否连续有效.
+ *
+ * 需要连续 3 帧 0x01 且最后一帧年龄小于 100 ms, 避免上电抖动误判.
+ */
 uint8_t UartProtocol_SimReady(void) {
     taskENTER_CRITICAL();
     uint32_t tick = sensor.tick;
@@ -426,8 +463,10 @@ uint8_t UartProtocol_SimReady(void) {
     return ((xTaskGetTickCount() - tick) < UART_SIM_TIMEOUT_MS) ? 1U : 0U;
 }
 
+/** @brief 返回协议统计副本. */
 UartProtocolStats UartProtocol_GetStats(void) { return stats; }
 
+/** @brief USART6 空闲/DMA 事件: 把新增 DMA 数据搬入软件环形缓冲. */
 void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef* huart, uint16_t Size) {
     (void)Size;
     if (huart->Instance != USART6) {
@@ -447,12 +486,14 @@ void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef* huart, uint16_t Size) {
     rx_old_pos = pos;
 }
 
+/** @brief USART6 发送完成: 清总线忙标志. */
 void HAL_UART_TxCpltCallback(UART_HandleTypeDef* huart) {
     if (huart->Instance == USART6) {
         tx_busy = 0U;
     }
 }
 
+/** @brief USART6 错误恢复: 清忙标志并重启 DMA 接收. */
 void HAL_UART_ErrorCallback(UART_HandleTypeDef* huart) {
     if (huart->Instance == USART6) {
         tx_busy = 0U;
@@ -461,6 +502,8 @@ void HAL_UART_ErrorCallback(UART_HandleTypeDef* huart) {
     }
 }
 
+/** @brief USART6 RX DMA 中断入口. */
 void DMA2_Stream1_IRQHandler(void) { HAL_DMA_IRQHandler(&hdma_usart6_rx); }
 
+/** @brief USART6 TX DMA 中断入口. */
 void DMA2_Stream6_IRQHandler(void) { HAL_DMA_IRQHandler(&hdma_usart6_tx); }

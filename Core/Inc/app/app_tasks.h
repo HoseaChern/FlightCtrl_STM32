@@ -28,13 +28,13 @@ void App_TasksInit(void);
 /** @brief Task_Control 入口: 5 ms 周期, 当前负责喂独立看门狗. */
 void App_TaskControl(void const* argument);
 
-/** @brief Task_Comm 入口: 1 ms 周期, M0 阶段为空转, M1 接入协议解析. */
+/** @brief Task_Comm 入口: 1 ms 周期, 解析 USART6 帧并推进发送队列. */
 void App_TaskComm(void const* argument);
 
-/** @brief Task_Status 入口: 100 ms 周期, 翻转 LED1. */
+/** @brief Task_Status 入口: 50 ms 周期, 按键扫描, LED 心跳与 100 ms 慢循环. */
 void App_TaskStatus(void const* argument);
 
-/** @brief Task_Log 入口: 1 s 周期, 通过 USART1 输出任务栈高水位. */
+/** @brief Task_Log 入口: 1 s 周期, 输出启动横幅, 按键/状态事件与 5 s 汇总. */
 void App_TaskLog(void const* argument);
 
 #endif

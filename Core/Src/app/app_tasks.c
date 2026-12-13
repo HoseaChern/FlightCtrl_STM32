@@ -1,11 +1,12 @@
 /**
  * @file app_tasks.c
- * @brief 应用任务与 M3 基础运行功能.
+ * @brief 应用任务, 控制循环与基础运行功能.
  *
  * 分层约束:
  * 1. CubeMX 生成区不手工修改, 任务创建与入口挂接全部放在 USER CODE 区.
  * 2. 周期任务使用 vTaskDelayUntil, 周期不累加执行时间.
  * 3. 控制周期默认 5 ms, 可在 app_config.h 中改为 10 ms.
+ * 4. 任务只调用纯控制模块, 不直接操作 CubeMX 生成的外设初始化代码.
  */
 
 #include "app/app_tasks.h"
@@ -32,6 +33,7 @@
 #include "tim.h"
 #include "usart.h"
 
+/* 任务栈与队列尺寸: 控制任务最大, 日志任务只做串口格式化. */
 #define APP_STACK_CONTROL_WORDS 512U
 #define APP_STACK_COMM_WORDS 192U
 #define APP_STACK_STATUS_WORDS 128U
@@ -48,6 +50,7 @@
 #define APP_SETPOINT_TIMEOUT_MS 100U
 #define APP_SIM_TIMEOUT_MS 100U
 
+/* 按键事件记录按下/抬起与 RTC 时间戳, 由日志任务异步输出. */
 typedef struct {
     uint8_t key;
     uint8_t pressed;
@@ -61,11 +64,13 @@ typedef struct {
     uint16_t ms;
 } AppKeyEvent;
 
+/* 四个应用任务句柄, 由 App_TasksInit 创建. */
 static osThreadId status_handle;
 static osThreadId control_handle;
 static osThreadId comm_handle;
 static osThreadId log_handle;
 
+/* 控制任务共享状态: 传感器, 姿态, FSM, PID 与外环积分. */
 static Mpu6050Data imu_data;
 static AttitudeEuler attitude;
 static uint32_t imu_read_us;
@@ -102,6 +107,7 @@ static uint8_t fault_latched;
 static volatile uint8_t wdg_pause;
 static uint32_t control_overrun_count;
 
+/* 基础运行状态: 按键消抖, 自检, 故障标志与计数器. */
 static volatile uint8_t led_anomaly;
 static uint8_t key_stable[APP_KEY_COUNT];
 static uint8_t key_count[APP_KEY_COUNT];
@@ -110,6 +116,7 @@ static uint8_t pwm_ok;
 static const char* reset_cause = "OTHER";
 static uint32_t imu_error_count;
 
+/* 按键事件与状态迁移日志使用单生产者/单消费者环形队列. */
 static AppKeyEvent event_queue[APP_EVENT_QUEUE_SIZE];
 static volatile uint8_t event_head;
 static volatile uint8_t event_tail;
@@ -127,10 +134,12 @@ static const uint16_t key_pins[APP_KEY_COUNT] = {SW1_Pin, SW2_Pin, SW3_Pin};
 static GPIO_TypeDef* const key_ports[APP_KEY_COUNT] = {SW1_GPIO_Port, SW2_GPIO_Port, SW3_GPIO_Port};
 static const char* const key_names[APP_KEY_COUNT] = {"SW1", "SW2", "SW3"};
 
+/** @brief 读取按键电平, 低电平表示按下. */
 static uint8_t key_pressed(uint32_t index) {
     return (uint8_t)(HAL_GPIO_ReadPin(key_ports[index], key_pins[index]) == GPIO_PIN_RESET);
 }
 
+/** @brief 读取 RTC 时间与日期写入按键事件, 失败时置 valid=0. */
 static void event_stamp(AppKeyEvent* event) {
     RTC_TimeTypeDef time = {0};
     RTC_DateTypeDef date = {0};
@@ -150,6 +159,7 @@ static void event_stamp(AppKeyEvent* event) {
     event->valid = 1U;
 }
 
+/** @brief 把按键事件压入队列; 队列满时丢弃并保留旧事件. */
 static void event_push(uint8_t key, uint8_t pressed) {
     uint8_t next = (uint8_t)((event_head + 1U) % APP_EVENT_QUEUE_SIZE);
     if (next == event_tail) {
@@ -161,6 +171,7 @@ static void event_push(uint8_t key, uint8_t pressed) {
     event_head = next;
 }
 
+/** @brief 从按键队列取出一条事件, 空队列返回 0. */
 static uint8_t event_pop(AppKeyEvent* event) {
     if (event_head == event_tail) {
         return 0U;
@@ -170,6 +181,7 @@ static uint8_t event_pop(AppKeyEvent* event) {
     return 1U;
 }
 
+/** @brief 记录一次状态变化, 供日志任务输出 [FSM] 行. */
 static void state_log_push(FlightState state) {
     uint8_t next = (uint8_t)((state_head + 1U) % APP_STATE_QUEUE_SIZE);
     if (next == state_tail) {
@@ -179,6 +191,7 @@ static void state_log_push(FlightState state) {
     state_head = next;
 }
 
+/** @brief 取出一个待打印的状态迁移, 空队列返回 0. */
 static uint8_t state_log_pop(FlightState* state) {
     if (state_head == state_tail) {
         return 0U;
@@ -188,6 +201,7 @@ static uint8_t state_log_pop(FlightState* state) {
     return 1U;
 }
 
+/** @brief 记录三路按键初始电平并清空消抖计数. */
 static void keys_init(void) {
     event_head = 0U;
     event_tail = 0U;
@@ -197,6 +211,7 @@ static void keys_init(void) {
     }
 }
 
+/** @brief 50 ms 扫描三路按键, 连续两次一致才确认并产生事件. */
 static void keys_scan(void) {
     for (uint32_t i = 0U; i < APP_KEY_COUNT; i++) {
         uint8_t raw = key_pressed(i);
@@ -217,6 +232,7 @@ static void keys_scan(void) {
     }
 }
 
+/** @brief LED1 心跳: 正常 1 s 周期, 异常 0.5 s 周期. */
 static void led_update(uint32_t status_ticks) {
     static uint32_t led_ticks;
     uint8_t fault = (led_anomaly != 0U) || (sensor_timeout != 0U) || (setpoint_timeout != 0U) ||
@@ -229,6 +245,7 @@ static void led_update(uint32_t status_ticks) {
     }
 }
 
+/** @brief 汇总 0x04 状态帧的 flags 位. */
 static uint8_t status_flags(void) {
     uint8_t flags = 0U;
     if (sensor_timeout != 0U) {
@@ -258,15 +275,18 @@ static uint8_t status_flags(void) {
     return flags;
 }
 
+/** @brief BCD 字节转二进制, 用于 RTC 时间格式化. */
 static uint8_t bcd_to_u8(uint8_t value) {
     return (uint8_t)(((value >> 4U) * 10U) + (value & 0x0FU));
 }
 
+/** @brief 使能 PWR 备份域访问, 供 RTC 备份寄存器读写. */
 static void backup_init(void) {
     __HAL_RCC_PWR_CLK_ENABLE();
     HAL_PWR_EnableBkUpAccess();
 }
 
+/** @brief 从 BKP0R 读取并递增重启计数, 首次上电从 0 开始. */
 static void reboot_count_init(void) {
     uint32_t count = RTC->BKP0R;
     if (count == 0xFFFFFFFFU) {
@@ -277,6 +297,7 @@ static void reboot_count_init(void) {
     reboot_count = count;
 }
 
+/** @brief 读取并清除复位标志, 返回复位原因字符串. */
 static const char* reset_cause_text(void) {
     const char* text = "OTHER";
     if (__HAL_RCC_GET_FLAG(RCC_FLAG_IWDGRST)) {
@@ -294,6 +315,7 @@ static const char* reset_cause_text(void) {
     return text;
 }
 
+/** @brief 把当前 RTC 时间与日期保存到备份寄存器. */
 static void time_save(void) {
     RTC_TimeTypeDef time;
     RTC_DateTypeDef date;
@@ -305,6 +327,7 @@ static void time_save(void) {
     RTC->BKP3R = ((uint32_t)date.Year << 16U) | ((uint32_t)date.Month << 8U) | date.Date;
 }
 
+/** @brief 首次上电记录时间, 后续上电恢复时间, 保证日志时间连续. */
 static void time_init(void) {
     if (RTC->BKP1R == APP_TIME_MAGIC) {
         RTC_TimeTypeDef time = {0};
@@ -326,6 +349,7 @@ static void time_init(void) {
     time_save();
 }
 
+/** @brief 从备份寄存器恢复陀螺零偏, 没有记录时保存当前标定值. */
 static void bias_init(void) {
     if (imu_status != HAL_OK) {
         calibration_valid = 0U;
@@ -346,6 +370,7 @@ static void bias_init(void) {
     calibration_valid = 1U;
 }
 
+/** @brief 生成 USART1 日志时间戳; RTC 不可用时退回系统 tick. */
 static void timestamp(char* out, size_t length) {
     RTC_TimeTypeDef time;
     RTC_DateTypeDef date;
@@ -374,6 +399,7 @@ static void timestamp(char* out, size_t length) {
     );
 }
 
+/** @brief 阻塞发送一行 ASCII 日志, 超长截断到 APP_LOG_LINE. */
 static void log_line(const char* line, int length) {
     if (length <= 0) {
         return;
@@ -384,6 +410,7 @@ static void log_line(const char* line, int length) {
     (void)HAL_UART_Transmit(&huart1, (uint8_t*)line, (uint16_t)length, 100U);
 }
 
+/** @brief 重新配置 I2C1 引脚为上拉开漏, 防止总线悬空. */
 static void i2c_bus_pullup(void) {
     GPIO_InitTypeDef gpio = {0};
     gpio.Pin = GPIO_PIN_6 | GPIO_PIN_7;
@@ -394,6 +421,7 @@ static void i2c_bus_pullup(void) {
     HAL_GPIO_Init(GPIOB, &gpio);
 }
 
+/** @brief 初始化 PWM 并记录通道启动是否成功. */
 static void motor_init(void) {
     Motor_Init();
     pwm_ok = Motor_IsReady();
@@ -402,12 +430,18 @@ static void motor_init(void) {
     }
 }
 
+/** @brief SW2 外部中断: 永久停止喂狗, 用于台架验证看门狗复位. */
 void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin) {
     if (GPIO_Pin == SW2_Pin) {
         wdg_pause = 1U;
     }
 }
 
+/** @brief 初始化外设, 自检与四个应用任务.
+ *
+ * 自检项: 168 MHz 主频, RTC 就绪, IWDG 实例, IMU WHO_AM_I, PWM 启动.
+ * 任一失败置 LED 异常标志并影响控制故障判定.
+ */
 void App_TasksInit(void) {
     backup_init();
     reboot_count_init();
@@ -448,6 +482,7 @@ void App_TasksInit(void) {
     configASSERT(log_handle != NULL);
 }
 
+/** @brief 对称限幅. */
 static float control_clamp(float value, float limit) {
     if (value > limit) {
         return limit;
@@ -458,15 +493,18 @@ static float control_clamp(float value, float limit) {
     return value;
 }
 
+/** @brief 角度误差经 K_theta 与 +/-3.5 rad/s 限幅得到角速度指令. */
 static float angle_rate_setpoint(float target, float measured) {
     return control_clamp(4.0f * Attitude_WrapPi(target - measured), 3.5f);
 }
 
+/** @brief 用 DWT 周期差换算控制任务耗时, 单位 0.1 ms. */
 static uint16_t compute_control_time(uint32_t start_cycles) {
     uint32_t cycles = DWT->CYCCNT - start_cycles;
     return (uint16_t)(((uint64_t)cycles * 10000ULL) / SystemCoreClock);
 }
 
+/** @brief 判断当前状态是否需要输出控制量. */
 static uint8_t flight_active(void) {
     switch (flight.state) {
     case FLIGHT_TAKEOFF:
@@ -483,6 +521,12 @@ static uint8_t flight_active(void) {
     }
 }
 
+/** @brief 200 Hz 控制任务.
+ *
+ * 顺序: 喂狗 -> 任务心跳与故障判定 -> 选择 HIL 或实物传感器 ->
+ * 姿态估计 -> 设定超时 -> FSM -> 速度/高度外环 -> 姿态内环 ->
+ * 混控 -> PWM -> 0x02 遥测 -> 计数.
+ */
 void App_TaskControl(void const* argument) {
     (void)argument;
     TickType_t last_wake = xTaskGetTickCount();
@@ -504,6 +548,7 @@ void App_TaskControl(void const* argument) {
             fault_latched |= 0x20U;
         }
 
+        /* 传感器选择: HIL 0x01 优先, 否则读板载 MPU6050. */
         Mpu6050Data sample;
         UartProtocolSensor sim_frame;
         uint8_t sensor_valid = 0U;
@@ -588,6 +633,7 @@ void App_TaskControl(void const* argument) {
             fault = 1U;
         }
 
+        /* 状态机: 校验设定帧, 汇总故障, 迁移并锁存状态日志. */
         FlightState previous_state = flight.state;
         FlightFsm_Update(
             &flight,
@@ -622,6 +668,7 @@ void App_TaskControl(void const* argument) {
         float tau_x = 0.0f;
         float tau_y = 0.0f;
         float tau_z = 0.0f;
+        /* 外环: 速度/高度指令转为姿态与油门; 内环: 角度环与角速度环. */
         if (sensor_valid != 0U && fault == 0U && flight_active() != 0U) {
             float roll_d = flight.out.roll_d;
             float pitch_d = flight.out.pitch_d;
@@ -720,6 +767,7 @@ void App_TaskControl(void const* argument) {
             Pid_Reset(&pid_yaw);
         }
 
+        /* 混控与输出: 总推力/力矩分配到四电机, 换算脉宽并记录控制耗时. */
         Mixer_Mix(thrust_d, tau_x, tau_y, tau_z, &mixer_output);
         for (uint32_t i = 0U; i < 4U; i++) {
             pwm_us[i] = (uint16_t)lroundf(Mixer_ThrustToPulse(mixer_output.thrust[i]));
@@ -738,6 +786,7 @@ void App_TaskControl(void const* argument) {
     }
 }
 
+/** @brief 1 kHz 通信任务: 解析 USART6 接收帧并推进发送队列. */
 void App_TaskComm(void const* argument) {
     (void)argument;
     TickType_t last_wake = xTaskGetTickCount();
@@ -757,6 +806,7 @@ void App_TaskComm(void const* argument) {
     }
 }
 
+/** @brief 50 ms 状态任务: 按键扫描, LED 心跳, 100 ms 慢循环与 0x04 状态帧. */
 void App_TaskStatus(void const* argument) {
     (void)argument;
     TickType_t last_wake = xTaskGetTickCount();
@@ -776,6 +826,7 @@ void App_TaskStatus(void const* argument) {
     }
 }
 
+/** @brief 1 s 日志任务: 启动横幅, 按键/状态事件, 5 s 汇总与 RTC 保存. */
 void App_TaskLog(void const* argument) {
     (void)argument;
     TickType_t last_wake = xTaskGetTickCount();
@@ -913,6 +964,7 @@ void App_TaskLog(void const* argument) {
     }
 }
 
+/** @brief FreeRTOS 栈溢出钩子: 输出任务名后停中断死循环. */
 void vApplicationStackOverflowHook(TaskHandle_t task, char* task_name) {
     (void)task;
     static const char prefix[] = "\r\n[FATAL] stack overflow: ";

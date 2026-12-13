@@ -1,3 +1,18 @@
+"""Inject 0x03 setpoints over USART6 and measure the 0x02/0x04 response stream.
+
+The tool is a host-side protocol exerciser, not part of the flight control
+path. It builds 20-byte frames, sends a mode sequence at 200 Hz, parses the
+telemetry and status frames returned by the firmware, and reports checksum
+errors, counter loss, frame intervals, PWM output, flags and state transitions.
+
+Usage:
+    python3 tools/protocol_check.py --port /dev/ttyUSB0 --frames 2000
+    python3 tools/protocol_check.py --port /dev/ttyUSB0 \
+        --sequence 1:400,2:100,3:400 --bad-checksum
+
+Used by the M1/M3/M5 protocol acceptance in docs/reproduction.md.
+"""
+
 import argparse
 import itertools
 import statistics
@@ -15,6 +30,7 @@ ID_STATUS = 0x04
 
 
 def build_frame(msg_id: int, count: int, payload: bytes) -> bytes:
+    """Wrap a 14-byte payload into the common 20-byte frame with XOR checksum."""
     if len(payload) != 14:
         raise ValueError("payload must be 14 bytes")
     frame = bytearray([HEAD1, HEAD2, FRAME_LEN, msg_id, count & 0xFF])
@@ -27,12 +43,15 @@ def build_frame(msg_id: int, count: int, payload: bytes) -> bytes:
 
 
 class Parser:
+    """Incremental frame parser with resynchronisation and checksum accounting."""
+
     def __init__(self) -> None:
         self.buffer = bytearray()
         self.checksum_errors = 0
         self.frames = []
 
     def feed(self, data: bytes) -> None:
+        """Consume arbitrary chunks and append valid (id, count, payload, time) tuples."""
         self.buffer.extend(data)
         while True:
             start = self.buffer.find(bytes([HEAD1, HEAD2]))
@@ -58,6 +77,7 @@ class Parser:
 
 
 def main() -> int:
+    """Run the requested mode sequence and print acceptance metrics."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", required=True)
     parser.add_argument("--baud", type=int, default=921600)
@@ -91,7 +111,7 @@ def main() -> int:
         steps = [(args.mode, args.frames)]
 
     ser = serial.Serial(args.port, args.baud, timeout=0)
-    parser = Parser()
+    frame_parser = Parser()
 
     next_send = time.monotonic()
     sent = 0
@@ -113,22 +133,24 @@ def main() -> int:
             ser.write(frame)
             sent += 1
             if ser.in_waiting:
-                parser.feed(ser.read(ser.in_waiting))
+                frame_parser.feed(ser.read(ser.in_waiting))
+            # Pace at the 200 Hz control period, compensating for loop time.
             next_send += 0.005
             delay = next_send - time.monotonic()
             if delay > 0:
                 time.sleep(delay)
 
+    # Drain responses for one second after the last command.
     deadline = time.monotonic() + 1.0
     while time.monotonic() < deadline:
         if ser.in_waiting:
-            parser.feed(ser.read(ser.in_waiting))
+            frame_parser.feed(ser.read(ser.in_waiting))
         else:
             time.sleep(0.001)
     ser.close()
 
-    telemetry = [frame for frame in parser.frames if frame[0] == ID_TELEMETRY]
-    status = [frame for frame in parser.frames if frame[0] == ID_STATUS]
+    telemetry = [frame for frame in frame_parser.frames if frame[0] == ID_TELEMETRY]
+    status = [frame for frame in frame_parser.frames if frame[0] == ID_STATUS]
     times = [frame[3] for frame in telemetry]
     counts = [frame[1] for frame in telemetry]
     lost = 0
@@ -141,7 +163,7 @@ def main() -> int:
 
     print(f"sent={sent}")
     print(f"received={received}")
-    print(f"checksum_errors={parser.checksum_errors}")
+    print(f"checksum_errors={frame_parser.checksum_errors}")
     print(f"lost={lost}")
     print(f"loss_rate={loss_rate:.6f}")
     if intervals:
@@ -204,9 +226,11 @@ def main() -> int:
         print("status_flags=nan")
         print("status_states=[]")
 
+    # Acceptance: at least one telemetry frame, no checksum errors, <0.1% loss,
+    # 5 ms telemetry interval and 100 ms status interval when present.
     ok = (
         received > 0
-        and parser.checksum_errors == 0
+        and frame_parser.checksum_errors == 0
         and loss_rate < 0.001
         and 4.5 <= statistics.mean(intervals) <= 5.5
         and (not status_intervals or 90.0 <= statistics.mean(status_intervals) <= 110.0)

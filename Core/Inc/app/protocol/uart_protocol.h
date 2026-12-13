@@ -1,3 +1,11 @@
+/**
+ * @file uart_protocol.h
+ * @brief USART6 20 字节定长帧协议接口.
+ *
+ * 上行 0x01 IMU, 0x05 位姿, 0x06 姿态; 下行 0x02 遥测, 0x04 状态;
+ * 仿真指令为 0x03. 帧格式与字段定义见 docs/protocol.md.
+ */
+
 #ifndef APP_PROTOCOL_UART_PROTOCOL_H
 #define APP_PROTOCOL_UART_PROTOCOL_H
 

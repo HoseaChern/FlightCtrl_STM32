@@ -1,3 +1,11 @@
+/**
+ * @file mpu6050.h
+ * @brief MPU6050 I2C 驱动接口.
+ *
+ * 量程固定为 +/-4 g 与 +/-2000 dps; 初始化时采集 200 次零偏, 读出的
+ * 原始值可选择性扣除零偏, 再换算为 m/s^2 与 rad/s.
+ */
+
 #ifndef APP_DRIVERS_MPU6050_H
 #define APP_DRIVERS_MPU6050_H
 

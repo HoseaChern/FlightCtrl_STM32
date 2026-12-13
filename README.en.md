@@ -4,6 +4,8 @@ Quadrotor flight-control firmware for the STM32F407VET6. The firmware runs the c
 
 **Project scope**: this repository is the flight controller itself; it can be built, flashed and flown standalone. In flight the sensors come from the MPU6050 and the actuators are the ESCs. In simulation, the `FlightCtrl_Gazebo` repository supplies a Gazebo physical model and raw IMU data; the firmware code is unchanged, and only the sensor source and actuator application point are replaced.
 
+**Project status**: frozen on 2026-12-13. No further feature or documentation expansion; only blocking defects are fixed. Known deviation at freeze: the M4 roll step overshoot is 46.1 %, above the 20 % internal criterion; the M7 600 s HIL run passed.
+
 [中文版本](README.md)
 
 ## Roles of the two repositories
@@ -45,10 +47,10 @@ See the [design document](docs/design.md) for the detailed boundaries.
 | Communication protocol (M1) | Done | 2000 frames, 0 checksum errors, see [experiments](docs/experiments.md) |
 | Attitude estimation (M2) | Done | 600 s at rest: roll/pitch standard deviation 0.163°/0.022°; yaw logged only |
 | Basic runtime functions (M3) | Done | Firmware 0.3.3 rework: counters, RTC persistence, button, self-test `0x58`/`0x00`, 5 s summary, `0x04` at 100 ms |
-| Control and mixing (M4) | In progress | Function-pointer FSM, PID, mixing and motor mapping; HIL takeoff, hover, velocity tracking, ground and platform landing pass; step response pending retest |
+| Control and mixing (M4) | Done with known deviation | Function-pointer FSM, PID, mixing and motor mapping; HIL takeoff, hover, velocity tracking, ground and platform landing pass; roll step overshoot 46.1 % exceeds the 20 % criterion and is kept at freeze |
 | Fault handling (M5) | Done | SW2 watchdog stop, reboot count, task liveness, control timeout, communication errors and startup self-test implemented and bench-verified |
 | HIL framework (M6) | Done | Framework in the `FlightCtrl_Gazebo` repository; build, world load and bridge self-check pass |
-| HIL and freeze (M7) | In progress | Pose/velocity interface, velocity tracking, ground and platform takeoff/landing verified; 600 s continuous run pending until the serial link is restored; results in the `FlightCtrl_Gazebo` repository `docs/experiments.md` |
+| HIL and freeze (M7) | Done | Pose/velocity interface, velocity tracking, ground and platform takeoff/landing verified; 600 s hover at 0.80-0.82 m, 0.02-0.04 ms latency, no FAILSAFE; results in the `FlightCtrl_Gazebo` repository `docs/experiments.md` |
 
 Stages and acceptance are in the [reproduction document](docs/reproduction.md).
 
@@ -61,6 +63,17 @@ pio run
 ```
 
 The last line is expected to contain `SUCCESS`. Full build, flash and bench-test steps are in the [reproduction document](docs/reproduction.md).
+
+## Tooling
+
+| Tool | Purpose | Usage or caller |
+| --- | --- | --- |
+| `tools/serial_ports.py` | Resolve USART1/6 adapters by VID:PID | `python3 tools/serial_ports.py hil`; reproduction and Gazebo launch |
+| `tools/serial_capture.py` | Capture filtered USART1 ASCII logs | `--port/--baud/--seconds/--out`; M2/M3/M7 steps |
+| `tools/protocol_check.py` | Inject 0x03 and measure 0x02/0x04 loss, intervals and checksums | M1/M3/M5 acceptance |
+| `tools/control_analysis.py` | Pole-zero, root-locus, Bode and step metrics | See [control analysis](docs/control_analysis.md) |
+| `tests/host/test_m4.c` | Host-side mixer, PID and FSM tests | Section 5 of `docs/reproduction.md` |
+| `add_fpu_link_flags.py` | Add hard-float link flags | `extra_scripts` in `platformio.ini` |
 
 ## Repository map
 
