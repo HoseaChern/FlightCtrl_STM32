@@ -1,13 +1,11 @@
 /**
  * @file test_m4.c
- * @brief Host-side unit test for mixer, PID and flight state machine.
+ * @brief 混控, PID 与飞行状态机的主机侧单元测试.
  *
- * The test links only the pure control modules, without HAL or FreeRTOS, so it
- * can run on the development host. It checks hover thrust reconstruction,
- * sign conventions of the X mixer, PID direction and the FSM transitions used
- * by the M4 acceptance table.
+ * 只链接纯控制模块, 不依赖 HAL 与 FreeRTOS, 可在开发主机运行. 检查悬停推力
+ * 回算, X 型混控符号, PID 方向与 M4 验收表中的 FSM 迁移.
  *
- * Build and run command: see docs/reproduction.md section 5.
+ * 构建与运行命令见 docs/reproduction.md 第 5 节.
  */
 
 #include <math.h>
@@ -19,7 +17,7 @@
 
 static int failures;
 
-/** @brief Record one check result and print a stable OK/FAIL line. */
+/** @brief 记录一项检查结果并输出稳定的 OK/FAIL 行. */
 static void check(int condition, const char* name) {
     if (!condition) {
         printf("FAIL %s\n", name);
@@ -34,32 +32,32 @@ int main(void) {
     float t_hover = Mixer_ThrottleToThrust(hover_us);
     MixerOutput out;
 
-    /* Hover throttle must reproduce the 1.5 kg weight within 1 %. */
+    /* 悬停油门应在 1 % 内复现 1.5 kg 重力. */
     Mixer_Mix(t_hover, 0.0f, 0.0f, 0.0f, &out);
     check(fabsf(out.thrust_total - 1.5f * 9.80665f) < 0.01f, "hover total thrust");
     check(fabsf(Mixer_ThrustToPulse(out.thrust[0]) - hover_us) < 0.1f, "hover pulse");
 
-    /* Positive roll torque must raise the left motors and be recovered. */
+    /* 正滚转力矩应抬高左侧电机, 并可回算得到原力矩. */
     Mixer_Mix(t_hover, 0.1f, 0.0f, 0.0f, &out);
     check(out.thrust[2] > out.thrust[0] && out.thrust[3] > out.thrust[1], "positive roll");
     check(fabsf(out.tau_x - 0.1f) < 0.01f, "roll torque recovered");
 
-    /* Positive pitch torque must raise the front motors. */
+    /* 正俯仰力矩应抬高前侧电机. */
     Mixer_Mix(t_hover, 0.0f, 0.1f, 0.0f, &out);
     check(out.thrust[0] > out.thrust[1] && out.thrust[3] > out.thrust[2], "positive pitch");
     check(fabsf(out.tau_y - 0.1f) < 0.01f, "pitch torque recovered");
 
-    /* Positive yaw torque follows the rotor spin signs. */
+    /* 正偏航力矩应遵循旋翼转向符号. */
     Mixer_Mix(t_hover, 0.0f, 0.0f, 0.05f, &out);
     check(out.thrust[0] > out.thrust[1] && out.thrust[2] > out.thrust[3], "positive yaw");
     check(fabsf(out.tau_z - 0.05f) < 0.01f, "yaw torque recovered");
 
-    /* PID must respond to a positive error in the positive direction. */
+    /* PID 对正误差应输出正方向. */
     Pid pid;
     Pid_Init(&pid, 0.4f, 2.0f, 0.0f, 0.2f, 1.5f);
     check(Pid_Update(&pid, 1.0f, 0.0f, 0.005f) > 0.0f, "pid positive error");
 
-    /* FSM: DISARMED -> TAKEOFF -> HOVER -> FORWARD/TURN. */
+    /* 状态机: DISARMED -> TAKEOFF -> HOVER -> FORWARD/TURN. */
     FlightFsm fsm;
     UartProtocolSetpoint sp = {0};
     FlightFsm_Init(&fsm);
@@ -82,7 +80,7 @@ int main(void) {
     FlightFsm_Update(&fsm, 8U, &sp, 1U, 0U, 0.0f, 0.005f);
     check(fsm.out.yaw_d < yaw_before, "left turn yaw direction");
 
-    /* Fault forces FAILSAFE; RELEASE is ignored until the fault clears. */
+    /* 故障强制 FAILSAFE; 故障未清除前 RELEASE 被忽略. */
     FlightFsm_Update(&fsm, 0U, &sp, 1U, 1U, 0.0f, 0.005f);
     check(fsm.state == FLIGHT_FAILSAFE, "fault to failsafe");
     check(fabsf(fsm.out.throttle_us - 1000.0f) < 0.01f, "failsafe idle");

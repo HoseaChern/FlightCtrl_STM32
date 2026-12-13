@@ -558,7 +558,7 @@ def _num(value: float | None, digits: int = 3) -> str:
 
 
 def build_layout(fig, slider_rows: int):
-    """Create the four analysis axes and optional GUI slider row."""
+    """创建四个分析坐标轴与可选的 GUI 滑块行."""
     from matplotlib.gridspec import GridSpec
 
     bottom = 0.06 + 0.05 * slider_rows
@@ -608,7 +608,7 @@ def draw_axes(axes, result: dict, k_max: float):
 
 
 def _complex_radius(result: dict) -> float:
-    """Return a shared radius so the pole-zero and root-locus panels align."""
+    """返回统一坐标半径, 使零极点图与根轨迹面板可直接对照."""
     """两幅复平面图共用同一坐标半径, 保证极点, 零点与根轨迹可直接对照."""
     values = np.concatenate([result["open_poles"], result["open_zeros"], result["closed_poles"]])
     return max(1.0, 1.3 * float(np.max(np.abs(values))))
@@ -657,7 +657,7 @@ def _pz_handles(has_open_zeros: bool) -> list[Line2D]:
 
 
 def _draw_pz(ax, result: dict, radius: float) -> None:
-    """Draw open/closed poles, open zeros and constant-damping rays."""
+    """绘制开环/闭环极点, 开环零点与等阻尼比射线."""
     ax.clear()
     open_poles = result["open_poles"]
     open_zeros = result["open_zeros"]
@@ -715,7 +715,7 @@ def _draw_pz(ax, result: dict, radius: float) -> None:
 
 
 def _draw_root_locus(ax, result: dict, k_max: float, radius: float) -> None:
-    """Draw the standard loop-gain root locus and current K=1 poles."""
+    """绘制标准环路增益根轨迹与当前 K=1 闭环极点."""
     ax.clear()
     _gains, roots = root_locus(result["loop"], k_max)
     for values in roots:
@@ -770,7 +770,7 @@ def _draw_root_locus(ax, result: dict, k_max: float, radius: float) -> None:
 
 
 def _draw_step(ax, result: dict) -> None:
-    """Draw the closed-loop unit step response with time-domain metrics."""
+    """绘制闭环单位阶跃响应与时域指标."""
     ax.clear()
     t = result["t"]
     y = result["y"]
@@ -840,7 +840,7 @@ def _draw_step(ax, result: dict) -> None:
 
 
 def _draw_bode(ax_mag, ax_phase, result: dict) -> None:
-    """Draw magnitude/phase and annotate wc, wg, gamma, GM, R' and R."""
+    """绘制幅频/相频并标注 wc, wg, gamma, GM, R' 与 R."""
     loop = result["loop"]
     w = np.logspace(-1.0, 4.0, 2000)
     h = loop.response(1j * w)
@@ -899,7 +899,7 @@ def _draw_bode(ax_mag, ax_phase, result: dict) -> None:
 
 
 def run_gui(spec: LoopSpec, params: dict[str, float], opts: argparse.Namespace) -> None:
-    """Open the interactive slider window and redraw on every change."""
+    """打开交互滑块窗口, 参数变化时重绘全部分析图."""
     import matplotlib.pyplot as plt
     from matplotlib.widgets import Slider
 
@@ -930,7 +930,7 @@ def _k_max(opts: argparse.Namespace) -> float:
 
 
 def parse_args() -> argparse.Namespace:
-    """Parse loop, parameter overrides, plotting and export options."""
+    """解析回路, 参数覆盖, 绘图与导出选项."""
     parser = argparse.ArgumentParser(description="复平面上的飞控回路稳定性与动态性能分析")
     parser.add_argument("--loop", choices=sorted(LOOPS), default="attitude", help="待分析回路")
     parser.add_argument(
@@ -951,7 +951,7 @@ def parse_args() -> argparse.Namespace:
 
 
 def main() -> None:
-    """Run one analysis, print the report and save/show the figure."""
+    """执行一次分析, 打印报告并保存或显示图像."""
     opts = parse_args()
     spec = LOOPS[opts.loop]
     params = dict(spec.params)

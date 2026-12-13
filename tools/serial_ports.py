@@ -1,19 +1,17 @@
-"""Resolve USART adapter device paths by USB vendor and product ID.
+"""按 USB VID:PID 解析 USART 适配器设备路径.
 
-The enumeration order of USB-serial adapters is not stable, so firmware scripts
-must not hard-code ttyUSB0/ttyUSB1. This tool maps a logical role to a VID:PID
-pair and fails when zero or multiple adapters match.
+USB 串口的枚举顺序不稳定, 固件脚本不能写死 ttyUSB0/ttyUSB1. 本工具把逻辑
+角色映射到 VID:PID, 并在匹配数量不是 1 时失败.
 
-Roles:
-    log  USART1 debug adapter, FTDI 0403:6001
-    hil  USART6 simulation adapter, CP210x 10c4:ea60
+角色:
+    log  USART1 调试口, FTDI 0403:6001
+    hil  USART6 仿真口, CP210x 10c4:ea60
 
-Usage:
+用法:
     python3 tools/serial_ports.py hil
     DEV_HIL=$(python3 tools/serial_ports.py hil)
 
-Called by the reproduction commands in docs/reproduction.md and by the HIL
-launch recipes in the FlightCtrl_Gazebo repository.
+被 docs/reproduction.md 的复现命令与 FlightCtrl_Gazebo 的 HIL launch 使用.
 """
 
 import argparse
@@ -28,7 +26,7 @@ ROLES = {
 
 
 def main() -> int:
-    """Print the unique device path for one role, or return non-zero."""
+    """输出指定角色唯一的设备路径; 找不到或多个匹配时返回非零."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("role", choices=sorted(ROLES))
     args = parser.parse_args()

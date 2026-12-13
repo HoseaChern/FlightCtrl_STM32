@@ -1,16 +1,15 @@
-"""Inject 0x03 setpoints over USART6 and measure the 0x02/0x04 response stream.
+"""向 USART6 注入 0x03 指令, 统计 0x02/0x04 响应流.
 
-The tool is a host-side protocol exerciser, not part of the flight control
-path. It builds 20-byte frames, sends a mode sequence at 200 Hz, parses the
-telemetry and status frames returned by the firmware, and reports checksum
-errors, counter loss, frame intervals, PWM output, flags and state transitions.
+本工具是主机侧协议激励器, 不进入飞控控制路径. 它组装 20 字节帧, 按 200 Hz
+发送模式序列, 解析固件返回的遥测与状态帧, 输出校验错误, 计数器丢帧, 帧间隔,
+PWM, flags 与状态迁移.
 
-Usage:
+用法:
     python3 tools/protocol_check.py --port /dev/ttyUSB0 --frames 2000
     python3 tools/protocol_check.py --port /dev/ttyUSB0 \
         --sequence 1:400,2:100,3:400 --bad-checksum
 
-Used by the M1/M3/M5 protocol acceptance in docs/reproduction.md.
+被 docs/reproduction.md 的 M1/M3/M5 协议验收使用.
 """
 
 import argparse
@@ -30,7 +29,7 @@ ID_STATUS = 0x04
 
 
 def build_frame(msg_id: int, count: int, payload: bytes) -> bytes:
-    """Wrap a 14-byte payload into the common 20-byte frame with XOR checksum."""
+    """把 14 字节载荷封装为 20 字节帧并追加异或校验."""
     if len(payload) != 14:
         raise ValueError("payload must be 14 bytes")
     frame = bytearray([HEAD1, HEAD2, FRAME_LEN, msg_id, count & 0xFF])
@@ -43,7 +42,7 @@ def build_frame(msg_id: int, count: int, payload: bytes) -> bytes:
 
 
 class Parser:
-    """Incremental frame parser with resynchronisation and checksum accounting."""
+    """增量帧解析器, 支持重同步与校验错误计数."""
 
     def __init__(self) -> None:
         self.buffer = bytearray()
@@ -51,7 +50,7 @@ class Parser:
         self.frames = []
 
     def feed(self, data: bytes) -> None:
-        """Consume arbitrary chunks and append valid (id, count, payload, time) tuples."""
+        """消费任意长度的数据块, 追加合法的 (id, count, payload, time) 元组."""
         self.buffer.extend(data)
         while True:
             start = self.buffer.find(bytes([HEAD1, HEAD2]))
@@ -77,7 +76,7 @@ class Parser:
 
 
 def main() -> int:
-    """Run the requested mode sequence and print acceptance metrics."""
+    """执行指定模式序列并打印验收指标."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", required=True)
     parser.add_argument("--baud", type=int, default=921600)
@@ -86,17 +85,17 @@ def main() -> int:
     parser.add_argument(
         "--sequence",
         default="",
-        help="mode sequence, e.g. 1:400,2:100,3:400 (mode:frames)",
+        help="模式序列, 例如 1:400,2:100,3:400 (模式:帧数)",
     )
     parser.add_argument("--dir-north", type=int, default=0)
     parser.add_argument("--dir-east", type=int, default=0)
-    parser.add_argument("--speed", type=int, default=0, help="horizontal speed, cm/s")
+    parser.add_argument("--speed", type=int, default=0, help="水平速度, cm/s")
     parser.add_argument("--dir-up", type=int, default=0)
-    parser.add_argument("--speed-v", type=int, default=0, help="vertical speed, cm/s")
+    parser.add_argument("--speed-v", type=int, default=0, help="垂直速度, cm/s")
     parser.add_argument(
         "--bad-checksum",
         action="store_true",
-        help="corrupt the checksum of every sent frame",
+        help="破坏每个发送帧的校验和",
     )
     args = parser.parse_args()
 
@@ -105,7 +104,7 @@ def main() -> int:
         for token in args.sequence.split(","):
             fields = token.split(":")
             if len(fields) != 2:
-                parser.error(f"invalid sequence step: {token}")
+                parser.error(f"无效的序列步骤: {token}")
             steps.append((int(fields[0]), int(fields[1])))
     else:
         steps = [(args.mode, args.frames)]
@@ -134,13 +133,13 @@ def main() -> int:
             sent += 1
             if ser.in_waiting:
                 frame_parser.feed(ser.read(ser.in_waiting))
-            # Pace at the 200 Hz control period, compensating for loop time.
+            # 按 200 Hz 控制周期节拍发送, 并补偿循环耗时.
             next_send += 0.005
             delay = next_send - time.monotonic()
             if delay > 0:
                 time.sleep(delay)
 
-    # Drain responses for one second after the last command.
+    # 最后一条指令后继续接收 1 s 响应.
     deadline = time.monotonic() + 1.0
     while time.monotonic() < deadline:
         if ser.in_waiting:
@@ -226,8 +225,8 @@ def main() -> int:
         print("status_flags=nan")
         print("status_states=[]")
 
-    # Acceptance: at least one telemetry frame, no checksum errors, <0.1% loss,
-    # 5 ms telemetry interval and 100 ms status interval when present.
+    # 验收条件: 至少收到一帧遥测, 无校验错误, 丢帧率低于 0.1%,
+    # 遥测间隔 5 ms, 状态帧存在时间隔 100 ms.
     ok = (
         received > 0
         and frame_parser.checksum_errors == 0
