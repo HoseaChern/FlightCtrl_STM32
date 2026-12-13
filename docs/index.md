@@ -6,11 +6,12 @@
 2. 读本文件, 确认文档职责与当前阶段.
 3. 读 [硬件与引脚定义](hardware.md), 确认板卡引脚, 电平与接线约束.
 4. 读 [设计文档](design.md), 理解模型, 公式与控制律.
-5. 读 [通信协议](protocol.md), 确认帧格式与数据语义.
-6. 读 [软件架构](architecture.md), 确认任务划分与资源预算.
-7. 读 [复现文档](reproduction.md), 执行构建, 烧录与台架测试, 并核对阶段验收.
-8. 实测后把数值写入 [实验文档](experiments.md), 命令输出写入 `experiments/run/`; `experiments/logs/` 只放人工决定保留的文件.
-9. HIL 仿真环境的架构与命令见 `FlightCtrl_Gazebo` 仓库的 `docs/`, 本仓库不复制.
+5. 读 [控制系统分析](control_analysis.md), 用复平面方法核对增益, 稳定性与性能指标.
+6. 读 [通信协议](protocol.md), 确认帧格式与数据语义.
+7. 读 [软件架构](architecture.md), 确认任务划分与资源预算.
+8. 读 [复现文档](reproduction.md), 执行构建, 烧录与台架测试, 并核对阶段验收.
+9. 实测后把数值写入 [实验文档](experiments.md), 命令输出写入 `experiments/run/`; `experiments/logs/` 只放人工决定保留的文件.
+10. HIL 仿真环境的架构与命令见 `FlightCtrl_Gazebo` 仓库的 `docs/`, 本仓库不复制.
 
 ## 文档职责
 
@@ -20,6 +21,7 @@
 | `docs/index.md` | 阅读路径与文档约定 | 技术结论 |
 | `docs/hardware.md` | 项目引脚, 接线约束, MPU6050 接线 | 控制律推导, 实测结果 |
 | `docs/design.md` | 假设, 公式, 混控, 估计, 控制, 风险 | 实测数值, 可复制命令 |
+| `docs/control_analysis.md` | 回路传递函数, 复平面判据, 性能指标公式与工具用法 | 实测数值, 固件参数表 |
 | `docs/protocol.md` | 帧格式, 报文, 状态机, 仿真契约 | 控制律推导 |
 | `docs/architecture.md` | 任务, 预算, 故障, 配置, 构建边界 | 控制律推导 |
 | `docs/reproduction.md` | 命令, 阶段, 产物, 验收 | 推导, 结果统计 |

@@ -73,7 +73,7 @@ FlightCtrl_STM32/
 ├── Middlewares/             # FreeRTOS 源码
 ├── docs/                    # 硬件, 设计, 协议, 架构, 复现, 实验, 排障与参考
 ├── experiments/logs/        # 只读实验归档
-├── tools/                   # 串口采集, 协议检查与串口识别
+├── tools/                   # 串口采集, 协议检查, 串口识别与控制分析
 ├── FlightCtrl_STM32.ioc     # CubeMX 工程配置
 ├── platformio.ini           # PlatformIO 构建入口
 ├── add_fpu_link_flags.py    # 硬浮点链接参数
@@ -87,6 +87,7 @@ FlightCtrl_STM32/
 | [docs/index.md](docs/index.md) | 阅读顺序与文档约定 |
 | [docs/hardware.md](docs/hardware.md) | 板卡电源, 引脚定义, 接插件与硬件冲突 |
 | [docs/design.md](docs/design.md) | 模型, 公式, 混控, 估计, 控制与风险 |
+| [docs/control_analysis.md](docs/control_analysis.md) | 回路传递函数, 复平面判据, 性能指标与调参用法 |
 | [docs/protocol.md](docs/protocol.md) | 帧格式, 报文类型, 状态机与仿真契约 |
 | [docs/architecture.md](docs/architecture.md) | 任务, 预算, 故障处理与构建边界 |
 | [docs/reproduction.md](docs/reproduction.md) | 命令, 阶段与验收 |

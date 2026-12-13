@@ -73,7 +73,7 @@ FlightCtrl_STM32/
 ├── Middlewares/             # FreeRTOS sources
 ├── docs/                    # Hardware, design, protocol, architecture, reproduction, experiments, troubleshooting, references
 ├── experiments/logs/        # Read-only experiment archive
-├── tools/                   # Serial capture, protocol checks and port discovery
+├── tools/                   # Serial capture, protocol checks, port discovery and control analysis
 ├── FlightCtrl_STM32.ioc     # CubeMX project configuration
 ├── platformio.ini           # PlatformIO build entry
 ├── add_fpu_link_flags.py    # Hard-float link flags
@@ -87,6 +87,7 @@ FlightCtrl_STM32/
 | [docs/index.md](docs/index.md) | Reading order and documentation conventions |
 | [docs/hardware.md](docs/hardware.md) | Board power, pinout, connectors and hardware conflicts |
 | [docs/design.md](docs/design.md) | Model, equations, mixing, estimation, control and risks |
+| [docs/control_analysis.md](docs/control_analysis.md) | Loop transfer functions, complex-plane criteria, performance metrics and tuning usage |
 | [docs/protocol.md](docs/protocol.md) | Frame format, message types, state machine and simulation contract |
 | [docs/architecture.md](docs/architecture.md) | Tasks, budgets, fault handling and build boundaries |
 | [docs/reproduction.md](docs/reproduction.md) | Commands, stages and acceptance |
