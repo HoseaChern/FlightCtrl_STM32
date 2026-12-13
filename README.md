@@ -114,6 +114,7 @@ FlightCtrl_STM32/
 | [docs/architecture.md](docs/architecture.md) | 任务, 预算, 故障处理与构建边界 |
 | [docs/reproduction.md](docs/reproduction.md) | 命令, 阶段与验收 |
 | [docs/experiments.md](docs/experiments.md) | 实测值, 预测值与偏差 |
+| [docs/report/report.tex](docs/report/report.tex) | 覆盖上下位机的技术报告 (XeLaTeX) |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | 故障现象与诊断 |
 | [docs/references.md](docs/references.md) | 一手来源与访问日期 |
 

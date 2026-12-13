@@ -105,6 +105,7 @@ FlightCtrl_STM32/
 | [docs/architecture.md](docs/architecture.md) | Tasks, budgets, fault handling and build boundaries |
 | [docs/reproduction.md](docs/reproduction.md) | Commands, stages and acceptance |
 | [docs/experiments.md](docs/experiments.md) | Measured values, predicted values and deviations |
+| [docs/report/report.tex](docs/report/report.tex) | Technical report covering both repositories (XeLaTeX) |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | Symptoms and diagnosis |
 | [docs/references.md](docs/references.md) | Primary sources and access dates |
 

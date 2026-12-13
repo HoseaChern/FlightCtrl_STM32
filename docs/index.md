@@ -13,7 +13,8 @@
 7. 读 [软件架构](architecture.md), 确认任务划分与资源预算.
 8. 读 [复现文档](reproduction.md), 执行构建, 烧录与台架测试, 并核对阶段验收.
 9. 实测后把数值写入 [实验文档](experiments.md), 命令输出写入 `experiments/run/`; `experiments/logs/` 只放人工决定保留的文件.
-10. HIL 仿真环境的架构与命令见 `FlightCtrl_Gazebo` 仓库的 `docs/`, 本仓库不复制.
+10. 通读 [技术报告](report/report.tex), 获取覆盖上下位机的完整论述.
+11. HIL 仿真环境的架构与命令见 `FlightCtrl_Gazebo` 仓库的 `docs/`, 本仓库不复制.
 
 ## 文档职责
 
@@ -28,6 +29,7 @@
 | `docs/architecture.md` | 任务, 预算, 故障, 配置, 构建边界 | 控制律推导 |
 | `docs/reproduction.md` | 命令, 阶段, 产物, 验收 | 推导, 结果统计 |
 | `docs/experiments.md` | 实测值, 预测值, 判据, 偏差 | 推导, 步骤正文 |
+| `docs/report/report.tex` | 覆盖上下位机的学术技术报告 | 重复实验步骤与日志全文 |
 | `docs/troubleshooting.md` | 故障现象, 原因, 处理 | 新功能设计 |
 | `docs/references.md` | 一手来源与访问日期 | 个人结论 |
 
