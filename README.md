@@ -1,5 +1,7 @@
 # FlightCtrl_STM32
 
+[English](README.en.md)
+
 以 STM32F407VET6 为核心的四旋翼飞控固件. 固件独立运行完整控制链: MPU6050 原始数据读取, 姿态估计, 串级 PID, X 型混控与四路 PWM 输出, 以及看门狗与失效保护.
 
 **项目定位**: 本仓库即飞控本体, 可独立构建, 烧录与实飞. 实飞时传感器来自 MPU6050, 执行器为电调; 仿真时由 `FlightCtrl_Gazebo` 仓库提供 Gazebo 物理模型与 IMU 原始数据, 固件代码不变, 只替换传感器来源与执行器作用点.
@@ -93,3 +95,7 @@ FlightCtrl_STM32/
 | [docs/references.md](docs/references.md) | 一手来源与访问日期 |
 
 仿真环境的架构与命令见 `FlightCtrl_Gazebo` 仓库的 `docs/`.
+
+## 许可证
+
+Apache License 2.0, 见 [LICENSE](LICENSE).
