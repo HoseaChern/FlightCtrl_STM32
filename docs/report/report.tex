@@ -24,16 +24,13 @@
   pdfauthor={HoseaChern}
 }
 
-\IfFileExists{report-secrets.tex}{\input{report-secrets.tex}}{}
-
-% 公开版使用 GitHub 用户名; 本地 report-real.tex 定义 UseRealName 后使用
-% report-secrets.tex 中的真实姓名. secrets 文件不进入版本库.
-\providecommand{\PublicAuthor}{HoseaChern}
-\ifdefined\UseRealName
+% 公开版直接构建本文件, 使用 GitHub 用户名.
+% 真实署名版编译 report-secrets.tex; 该文件先定义 AuthorRealName, 再 input 本文件.
+\ifdefined\AuthorRealName
   \newcommand{\ReportAuthor}{\AuthorRealName}
   \hypersetup{pdfauthor={\AuthorRealName}}
 \else
-  \newcommand{\ReportAuthor}{\PublicAuthor}
+  \newcommand{\ReportAuthor}{HoseaChern}
 \fi
 
 \setlength{\emergencystretch}{4em}
@@ -48,7 +45,7 @@
 }
 
 \title{基于 STM32F407 的四旋翼飞控与\\硬件在环仿真系统技术报告}
-\author{\ReportAuthor\thanks{\ifdefined\UseRealName 课程提交版, 真实署名.\else 公开版署名. 真实姓名保存在未入库的 \texttt{report-secrets.tex}.\fi}}
+\author{\ReportAuthor\thanks{\ifdefined\AuthorRealName 课程提交版, 真实署名.\else 公开版署名. 真实姓名保存在未入库的 \texttt{report-secrets.tex}.\fi}}
 \date{2026 年 12 月 13 日}
 
 \begin{document}

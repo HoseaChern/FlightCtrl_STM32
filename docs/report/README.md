@@ -25,18 +25,18 @@ latexmk -xelatex report.tex
 
 公开版直接构建 `report.tex`, 作者为 GitHub 用户名 `HoseaChern`.
 
-真实署名版先确认 `report-secrets.tex` 中的 `\AuthorRealName`, 再构建 `report-real.tex`:
+真实署名版只需一个文件: `report-secrets.tex`. 它保存真实姓名与学号, 并通过
+`\input{report.tex}` 连接公开正文:
 
 ```bash
-xelatex report-real.tex
-xelatex report-real.tex
+xelatex report-secrets.tex
+xelatex report-secrets.tex
 ```
 
-输出 `report-real.pdf`, 作者为真实姓名.
+输出 `report-secrets.pdf`, 作者为真实姓名.
 
-`report-secrets.tex` 保存真实姓名与学号, 已被
-`docs/report/.gitignore` 忽略, 不进入版本库. `report-real.tex` 只设置构建标志,
-可以入库; 真实姓名仍只在 secrets 文件中.
+`report-secrets.tex` 已被 `docs/report/.gitignore` 忽略, 不进入版本库; 不需要额外的
+`report-real.tex`.
 
 ## 内容结构
 
