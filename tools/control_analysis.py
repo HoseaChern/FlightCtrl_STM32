@@ -561,7 +561,7 @@ def build_layout(fig, slider_rows: int):
     """创建四个分析坐标轴与可选的 GUI 滑块行."""
     from matplotlib.gridspec import GridSpec
 
-    bottom = 0.06 + 0.05 * slider_rows
+    bottom = 0.22 + 0.05 * slider_rows
     outer = GridSpec(
         2,
         2,
@@ -803,44 +803,29 @@ def _draw_step(ax, result: dict) -> None:
         zeta = dom[1]
         wn = dom[2]
         wd = wn * np.sqrt(max(0.0, 1.0 - zeta**2)) if zeta < 1.0 else 0.0
-    text = (
-        rf"$t_r$ = {_num(metrics['tr'])} s"
+    step_text = (
+        rf"$t_r$={_num(metrics['tr'])} s, $t_p$={_num(metrics['tp'])} s, "
+        rf"$\sigma\%$={_num(metrics['mp'])} %, $t_s$={_num(metrics['ts'])} s"
         "\n"
-        rf"$t_p$ = {_num(metrics['tp'])} s"
-        "\n"
-        rf"$\sigma\%$ = {_num(metrics['mp'])} %"
-        "\n"
-        rf"$t_s$ = {_num(metrics['ts'])} s"
-        "\n"
-        rf"$e_{{ss}}$ = {_num(metrics['ess'])}"
-        "\n"
-        rf"$\zeta$ = {_num(zeta)}"
-        "\n"
-        rf"$\omega_n$ = {_num(wn)} rad/s"
-        "\n"
-        rf"$\omega_d$ = {_num(wd)} rad/s"
+        rf"$e_{{ss}}$={_num(metrics['ess'])}, $\zeta$={_num(zeta)}, "
+        rf"$\omega_n$={_num(wn)} rad/s, $\omega_d$={_num(wd)} rad/s"
     )
     ax.text(
-        0.97,
-        0.55,
-        text,
+        0.5,
+        -0.34,
+        step_text,
         transform=ax.transAxes,
-        ha="right",
-        va="center",
-        fontsize=7.5,
-        linespacing=1.3,
-        bbox={
-            "boxstyle": "round,pad=0.32",
-            "facecolor": "white",
-            "edgecolor": "0.8",
-            "alpha": 0.92,
-        },
+        ha="center",
+        va="top",
+        fontsize=7.6,
+        linespacing=1.4,
+        clip_on=False,
     )
     ax.legend(loc="lower right", fontsize=8)
 
 
 def _draw_bode(ax_mag, ax_phase, result: dict) -> None:
-    """绘制幅频/相频并标注 wc, wg, gamma, GM, R' 与 R."""
+    """绘制幅频与相频曲线."""
     loop = result["loop"]
     w = np.logspace(-1.0, 4.0, 2000)
     h = loop.response(1j * w)
@@ -867,30 +852,22 @@ def _draw_bode(ax_mag, ax_phase, result: dict) -> None:
     gm_text = r"$\infty$" if gm_linear is None else f"{gm_linear:.3f}"
     r_prime_text = r"1.000" if margins["r_prime"] is None else f"{margins['r_prime']:.3f}"
     r_text = r"$+\infty$" if margins["r_db"] is None else f"{margins['r_db']:.1f}"
-    ax_mag.text(
-        0.03,
-        0.06,
-        rf"$\omega_c$ = {_num(margins['wc'])} rad/s"
+    margin_text = (
+        rf"$\omega_c$={_num(margins['wc'])} rad/s, $\omega_g$={wg_text} rad/s, "
+        rf"$\gamma$={_num(margins['pm'], 1)} deg"
         "\n"
-        rf"$\omega_g$ = {wg_text} rad/s"
-        "\n"
-        rf"$\gamma$ = {_num(margins['pm'], 1)} deg"
-        "\n"
-        rf"$GM$ = {gm_text}"
-        "\n"
-        rf"$R'$ = {r_prime_text}"
-        "\n"
-        rf"$R$ = {r_text} dB",
-        transform=ax_mag.transAxes,
-        fontsize=8,
-        va="bottom",
-        linespacing=1.35,
-        bbox={
-            "boxstyle": "round,pad=0.35",
-            "facecolor": "white",
-            "edgecolor": "0.8",
-            "alpha": 0.92,
-        },
+        rf"$GM$={gm_text}, $R'$={r_prime_text}, $R$={r_text} dB"
+    )
+    ax_phase.text(
+        0.5,
+        -0.85,
+        margin_text,
+        transform=ax_phase.transAxes,
+        ha="center",
+        va="top",
+        fontsize=7.6,
+        linespacing=1.4,
+        clip_on=False,
     )
     ax_phase.plot(w, phase, color=COLOR_PHASE, lw=1.5)
     ax_phase.axhline(-180.0, color="0.45", lw=0.8, ls="--")
