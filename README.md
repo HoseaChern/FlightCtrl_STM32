@@ -59,9 +59,9 @@
 1. 四任务调度: 控制 5 ms, 通信 1 ms, 状态 50 ms, 日志 1 s; 慢循环 100 ms 与 5 s 汇总由分频得到.
 2. 传感器与估计: MPU6050 原始六轴读取, 互补滤波滚转/俯仰, 陀螺积分偏航.
 3. 控制: 姿态角环, 角速度 PI(D), 速度/高度外环, X 型混控, 200 Hz PWM.
-4. 状态机: DISARMED, TAKEOFF, HOVER, MANUAL, LAND, FAILSAFE, 以及仅用于调试验证的 FORWARD, BACKWARD, TURN_LEFT_FORWARD, TURN_RIGHT_FORWARD 四个方向状态; MANUAL 是实际控制核心并唯一读取 `dir/speed` 速度字段, 设定超时 100 ms.
+4. 状态机: DISARMED, TAKEOFF, HOVER, MANUAL, LAND, FAILSAFE, 以及仅用于调试验证的 FORWARD, BACKWARD, TURN_LEFT_FORWARD, TURN_RIGHT_FORWARD 四个方向状态; MANUAL 是实际控制核心并唯一读取 `dir_north`, `dir_east`, `speed_cms`, `dir_up`, `speed_v_cms` 速度字段, 设定超时 100 ms.
 5. 基础运行: 0-9999 计数器, RTC 时间与重启计数, 三路按键, LED 心跳, USART1 时间戳日志.
-6. 协议: USART6 20 字节帧; 0x03 指令, 0x01/0x05/0x06 传感器, 0x02/0x04 遥测与状态.
+6. 协议: USART6 20 字节帧, 五态接收解析状态机采用函数指针表分派; 0x03 指令, 0x01/0x05/0x06 传感器, 0x02/0x04 遥测与状态.
 
 ## 工具栏
 

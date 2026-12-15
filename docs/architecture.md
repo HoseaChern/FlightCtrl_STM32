@@ -41,6 +41,8 @@ Task_Log 1 s
 
 传感器与设定快照在 `UartProtocol_GetSensor` 与 `UartProtocol_GetSetpoint` 中使用临界区整体复制; 写入方 `dispatch_frame` 同样在临界区内更新, 避免 `Task_Control` 读取时被 `Task_Comm` 写入撕裂. 结构体小于 32 字节, 临界区长度远小于 5 ms 控制周期.
 
+接收解析状态机由静态函数指针表 `rx_state_handler_table[RX_STATE_COUNT]` 分派 `RX_HEAD1`, `RX_HEAD2`, `RX_LEN`, `RX_BODY`, `RX_CHECKSUM` 五个状态处理函数; `rx_byte` 按当前 `rx_state` 查表调用, 各处理函数读取一个字节并更新状态与解析缓冲. 该结构与飞行状态机的 `state_handler_table` 一致, 避免在单个函数内集中书写状态分支.
+
 ## 3. 时间预算
 
 | 环节 | 预测耗时 | 依据 |

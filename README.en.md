@@ -59,9 +59,9 @@ Stages and acceptance are in the [reproduction document](docs/reproduction.md).
 1. Four tasks: control 5 ms, communication 1 ms, status 50 ms, log 1 s; slow loop 100 ms and 5 s summary are derived by division.
 2. Sensing and estimation: raw MPU6050 six-axis reads, complementary roll/pitch filter, gyro-integrated yaw.
 3. Control: attitude loop, angular-rate PI(D), velocity/altitude outer loops, X-frame mixing and 200 Hz PWM.
-4. State machine: DISARMED, TAKEOFF, HOVER, MANUAL, LAND, FAILSAFE, plus FORWARD, BACKWARD, TURN_LEFT_FORWARD and TURN_RIGHT_FORWARD direction states used for debugging and verification only. MANUAL is the actual control core and the only state that reads the `dir/speed` velocity fields; setpoint timeout is 100 ms.
+4. State machine: DISARMED, TAKEOFF, HOVER, MANUAL, LAND, FAILSAFE, plus FORWARD, BACKWARD, TURN_LEFT_FORWARD and TURN_RIGHT_FORWARD direction states used for debugging and verification only. MANUAL is the actual control core and the only state that reads the `dir_north`, `dir_east`, `speed_cms`, `dir_up` and `speed_v_cms` velocity fields; setpoint timeout is 100 ms.
 5. Basic runtime: 0-9999 counters, RTC time and reboot count, three keys, LED heartbeat, USART1 timestamped log.
-6. Protocol: USART6 20-byte frames; 0x03 command, 0x01/0x05/0x06 sensor truth, 0x02 telemetry and 0x04 status.
+6. Protocol: USART6 20-byte frames with a five-state receive parser dispatched through a function-pointer table; 0x03 command, 0x01/0x05/0x06 sensor truth, 0x02 telemetry and 0x04 status.
 
 ## Quick check
 

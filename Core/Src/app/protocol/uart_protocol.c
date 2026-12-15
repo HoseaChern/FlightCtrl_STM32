@@ -3,8 +3,9 @@
  * @brief USART6 20 字节定长帧的接收, 解析, 组帧与发送.
  *
  * 接收使用 DMA 循环缓冲 + 空闲中断, 再搬入软件环形缓冲; 解析器按
- * 帧头, 长度, 载荷, 异或校验状态机推进. 发送使用 4 深队列与 DMA.
- * 四个报文槽 (0x06/0x05/0x01/0x03) 各自检查 CNT 连续性统计丢帧.
+ * 帧头, 长度, 载荷, 异或校验五态推进, 状态处理函数由函数指针表分派.
+ * 发送使用 4 深队列与 DMA. 四个报文槽 (0x06/0x05/0x01/0x03) 各自检查
+ * CNT 连续性统计丢帧.
  */
 
 #include "app/protocol/uart_protocol.h"
@@ -34,7 +35,8 @@
 #define UART_SIM_TIMEOUT_MS 100U
 #define UART_SIM_CONFIRM_FRAMES 3U
 
-typedef enum { RX_HEAD1 = 0, RX_HEAD2, RX_LEN, RX_BODY, RX_CHECKSUM } RxState;
+typedef enum { RX_HEAD1 = 0, RX_HEAD2, RX_LEN, RX_BODY, RX_CHECKSUM, RX_STATE_COUNT } RxState;
+typedef void (*RxStateHandler)(uint8_t byte);
 
 static DMA_HandleTypeDef hdma_usart6_rx;
 static DMA_HandleTypeDef hdma_usart6_tx;
@@ -172,56 +174,74 @@ static void dispatch_frame(void) {
     AppCounters_Increment(APP_COUNTER_RX);
 }
 
-/** @brief 单字节接收状态机, 校验通过后调用 dispatch_frame. */
+/** @brief RX_HEAD1: 寻找第一个帧头 0xAA. */
+static void rx_state_head1(uint8_t byte) {
+    if (byte == UART_PROTO_HEAD1) {
+        frame[0] = byte;
+        rx_state = RX_HEAD2;
+    }
+}
+
+/** @brief RX_HEAD2: 寻找第二个帧头 0x55, 失败退回 RX_HEAD1. */
+static void rx_state_head2(uint8_t byte) {
+    if (byte == UART_PROTO_HEAD2) {
+        frame[1] = byte;
+        rx_state = RX_LEN;
+    } else {
+        rx_state = RX_HEAD1;
+    }
+}
+
+/** @brief RX_LEN: 确认长度等于 20, 失败退回 RX_HEAD1. */
+static void rx_state_len(uint8_t byte) {
+    if (byte == UART_PROTO_FRAME_LEN) {
+        frame[2] = byte;
+        frame_idx = 3U;
+        rx_state = RX_BODY;
+    } else {
+        rx_state = RX_HEAD1;
+    }
+}
+
+/** @brief RX_BODY: 写入 ID, CNT 与 14 字节载荷共 16 字节. */
+static void rx_state_body(uint8_t byte) {
+    frame[frame_idx++] = byte;
+    if (frame_idx == (UART_PROTO_FRAME_LEN - 1U)) {
+        rx_state = RX_CHECKSUM;
+    }
+}
+
+/** @brief RX_CHECKSUM: 校验整帧异或为 0 后分发, 随后回到 RX_HEAD1. */
+static void rx_state_checksum(uint8_t byte) {
+    uint8_t sum = 0U;
+    frame[UART_PROTO_FRAME_LEN - 1U] = byte;
+    for (uint16_t i = 0U; i < UART_PROTO_FRAME_LEN; i++) {
+        sum ^= frame[i];
+    }
+    if (sum == 0U) {
+        dispatch_frame();
+    } else {
+        stats.checksum_error++;
+    }
+    rx_state = RX_HEAD1;
+}
+
+/** @brief 接收状态处理函数表, 与 RxState 枚举一一对应. */
+static const RxStateHandler rx_state_handler_table[RX_STATE_COUNT] = {
+    [RX_HEAD1] = rx_state_head1,
+    [RX_HEAD2] = rx_state_head2,
+    [RX_LEN] = rx_state_len,
+    [RX_BODY] = rx_state_body,
+    [RX_CHECKSUM] = rx_state_checksum,
+};
+
+/** @brief 单字节接收状态机, 按当前状态查函数指针表. */
 static void rx_byte(uint8_t byte) {
-    switch (rx_state) {
-    case RX_HEAD1:
-        if (byte == UART_PROTO_HEAD1) {
-            frame[0] = byte;
-            rx_state = RX_HEAD2;
-        }
-        break;
-    case RX_HEAD2:
-        if (byte == UART_PROTO_HEAD2) {
-            frame[1] = byte;
-            rx_state = RX_LEN;
-        } else {
-            rx_state = RX_HEAD1;
-        }
-        break;
-    case RX_LEN:
-        if (byte == UART_PROTO_FRAME_LEN) {
-            frame[2] = byte;
-            frame_idx = 3U;
-            rx_state = RX_BODY;
-        } else {
-            rx_state = RX_HEAD1;
-        }
-        break;
-    case RX_BODY:
-        frame[frame_idx++] = byte;
-        if (frame_idx == (UART_PROTO_FRAME_LEN - 1U)) {
-            rx_state = RX_CHECKSUM;
-        }
-        break;
-    case RX_CHECKSUM: {
-        uint8_t sum = 0U;
-        frame[UART_PROTO_FRAME_LEN - 1U] = byte;
-        for (uint16_t i = 0U; i < UART_PROTO_FRAME_LEN; i++) {
-            sum ^= frame[i];
-        }
-        if (sum == 0U) {
-            dispatch_frame();
-        } else {
-            stats.checksum_error++;
-        }
+    if ((uint32_t)rx_state >= (uint32_t)RX_STATE_COUNT) {
         rx_state = RX_HEAD1;
-        break;
+        return;
     }
-    default:
-        rx_state = RX_HEAD1;
-        break;
-    }
+    rx_state_handler_table[rx_state](byte);
 }
 
 /** @brief 配置 USART6 RX/TX DMA, 中断与接收状态. */

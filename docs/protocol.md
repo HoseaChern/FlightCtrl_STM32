@@ -137,13 +137,29 @@ $$
 
 USART6 采用 `HAL_UARTEx_ReceiveToIdle_DMA` 循环接收 [2]. IDLE, 半满与全满事件进入 `HAL_UARTEx_RxEventCallback`, 回调以 DMA 剩余计数之差确定新增字节区间, 写入 1024 B 环形缓冲区; 解析任务 `UartProtocol_Process` 从缓冲区逐字节取数. 缓冲区满时丢弃新字节并累加 `overflow`.
 
-状态机:
+解析器采用与飞行状态机相同风格的函数指针查表结构, 五个状态各对应一个字节处理函数:
 
-1. `HEAD1`: 寻找 `0xAA`.
-2. `HEAD2`: 寻找 `0x55`, 失败退回 `HEAD1`.
-3. `LEN`: 校验等于 20, 失败退回 `HEAD1`.
-4. `FRAME`: 接收 ID, CNT 与 14 字节载荷.
-5. `CHECKSUM`: 校验整帧异或为 0.
+```c
+typedef enum { RX_HEAD1 = 0, RX_HEAD2, RX_LEN, RX_BODY, RX_CHECKSUM, RX_STATE_COUNT } RxState;
+typedef void (*RxStateHandler)(uint8_t byte);
+static const RxStateHandler rx_state_handler_table[RX_STATE_COUNT] = {
+    [RX_HEAD1] = rx_state_head1,
+    [RX_HEAD2] = rx_state_head2,
+    [RX_LEN] = rx_state_len,
+    [RX_BODY] = rx_state_body,
+    [RX_CHECKSUM] = rx_state_checksum,
+};
+```
+
+`rx_byte` 按 `rx_state` 查表调用对应处理函数; 每个处理函数读取一个字节并更新 `rx_state`, 需要时写入 `frame` 与 `frame_idx`. 状态越界时回到 `RX_HEAD1`.
+
+状态序列:
+
+1. `RX_HEAD1`: 寻找 `0xAA`.
+2. `RX_HEAD2`: 寻找 `0x55`, 失败退回 `RX_HEAD1`.
+3. `RX_LEN`: 校验等于 20, 失败退回 `RX_HEAD1`.
+4. `RX_BODY`: 接收 ID, CNT 与 14 字节载荷共 16 字节.
+5. `RX_CHECKSUM`: 校验整帧异或为 0, 通过后调用 `dispatch_frame`, 随后回到 `RX_HEAD1`.
 6. 按 ID 分发. 未知 ID 直接丢弃, 当前不单独计数.
 
 丢包判定: 同一 ID 的 `CNT` 应为上一帧 `CNT + 1` (模 256). 不连续时丢包计数加一, 当前帧仍然有效. 该判据只检测缺口, 不重传.
