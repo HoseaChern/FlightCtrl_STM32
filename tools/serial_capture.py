@@ -30,6 +30,7 @@ def main() -> int:
         help="保留的行前缀, 逗号分隔, 例如 [BOOT],[STAT],[KEY]",
     )
     parser.add_argument("--dedup", action="store_true", help="丢弃连续重复行")
+    parser.add_argument("--echo", action="store_true", help="同时把过滤后的行实时打印到终端")
     args = parser.parse_args()
 
     prefixes = tuple(part for part in args.prefix.split(",") if part)
@@ -56,6 +57,8 @@ def main() -> int:
                         continue
                     f.write(text + "\r\n")
                     f.flush()
+                    if args.echo:
+                        print(text, flush=True)
                     last_line = text
     finally:
         ser.close()

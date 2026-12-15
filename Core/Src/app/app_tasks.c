@@ -64,6 +64,13 @@ typedef struct {
     uint16_t ms;
 } AppKeyEvent;
 
+/* LED 翻转事件由状态任务记录, 日志任务异步输出 [LED] 行. */
+typedef struct {
+    uint32_t tick_ms;
+    uint16_t period_ms;
+    uint8_t level;
+} AppLedEvent;
+
 /* 四个应用任务句柄, 由 App_TasksInit 创建. */
 static osThreadId status_handle;
 static osThreadId control_handle;
@@ -120,6 +127,11 @@ static uint32_t imu_error_count;
 static AppKeyEvent event_queue[APP_EVENT_QUEUE_SIZE];
 static volatile uint8_t event_head;
 static volatile uint8_t event_tail;
+
+#define APP_LED_QUEUE_SIZE 16U
+static AppLedEvent led_queue[APP_LED_QUEUE_SIZE];
+static volatile uint8_t led_head;
+static volatile uint8_t led_tail;
 
 static FlightState state_queue[APP_STATE_QUEUE_SIZE];
 static volatile uint8_t state_head;
@@ -201,6 +213,28 @@ static uint8_t state_log_pop(FlightState* state) {
     return 1U;
 }
 
+/** @brief 记录一次 LED1 翻转事件, 供日志任务输出 [LED] 行. */
+static void led_log_push(uint8_t level, uint16_t period_ms) {
+    uint8_t next = (uint8_t)((led_head + 1U) % APP_LED_QUEUE_SIZE);
+    if (next == led_tail) {
+        return;
+    }
+    led_queue[led_head].tick_ms = (uint32_t)xTaskGetTickCount() * portTICK_PERIOD_MS;
+    led_queue[led_head].period_ms = period_ms;
+    led_queue[led_head].level = level;
+    led_head = next;
+}
+
+/** @brief 从 LED 事件队列取出一条事件. */
+static uint8_t led_log_pop(AppLedEvent* event) {
+    if (led_head == led_tail) {
+        return 0U;
+    }
+    *event = led_queue[led_tail];
+    led_tail = (uint8_t)((led_tail + 1U) % APP_LED_QUEUE_SIZE);
+    return 1U;
+}
+
 /** @brief 记录三路按键初始电平并清空消抖计数. */
 static void keys_init(void) {
     event_head = 0U;
@@ -235,13 +269,16 @@ static void keys_scan(void) {
 /** @brief LED1 心跳: 正常 1 s 周期, 异常 0.5 s 周期. */
 static void led_update(uint32_t status_ticks) {
     static uint32_t led_ticks;
+    static uint8_t led_level;
     uint8_t fault = (led_anomaly != 0U) || (sensor_timeout != 0U) || (setpoint_timeout != 0U) ||
                     (i2c_failed != 0U);
     uint32_t half = (fault != 0U) ? 5U : 10U;
     led_ticks += status_ticks;
     if (led_ticks >= half) {
         led_ticks = 0U;
+        led_level ^= 1U;
         HAL_GPIO_TogglePin(LED1_GPIO_Port, LED1_Pin);
+        led_log_push(led_level, (uint16_t)(half * 100U));
     }
 }
 
@@ -878,6 +915,19 @@ void App_TaskLog(void const* argument) {
             );
             log_line(line, length);
             booted = 1U;
+        }
+
+        AppLedEvent led_event;
+        while (led_log_pop(&led_event) != 0U) {
+            int length = snprintf(
+                line,
+                sizeof(line),
+                "[LED] t=%lums level=%u period_ms=%u\r\n",
+                (unsigned long)led_event.tick_ms,
+                (unsigned)led_event.level,
+                (unsigned)led_event.period_ms
+            );
+            log_line(line, length);
         }
 
         AppKeyEvent event;

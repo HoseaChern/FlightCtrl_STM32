@@ -9,7 +9,7 @@
 | `Task_Control` | 6 | 5 ms, 可配 10 ms | 喂狗, 读 MPU6050, 姿态估计, 飞行状态机, 串级 PID, 混控, 写 PWM, 快循环计数, 发 `0x02` |
 | `Task_Comm` | 5 | 1 ms | 排空 DMA 环形缓冲, 运行协议状态机, 更新传感器与设定快照, 接收计数 |
 | `Task_Status` | 3 | 50 ms | 按键扫描与消抖, LED 1 Hz/2 Hz, 慢循环 100 ms 分频, 发 `0x04`, 通信状态 |
-| `Task_Log` | 2 | 1 s | 启动横幅, 5 s 汇总, 按键与状态事件 |
+| `Task_Log` | 2 | 1 s | 启动横幅, 5 s 汇总, 按键, LED 与状态事件 |
 | `defaultTask` | 3 | - | CubeMX 生成, 空转, 不承载业务 |
 
 优先级数值对应 CMSIS-RTOS v1 的 `osPriority` 语义, 数值越大优先级越高. `configMAX_PRIORITIES = 7`, 故应用任务最高取 6 \[6\]\[7\]. CubeMX 生成的 `defaultTask` 无法删除, 保持空转; `Task_Control`, `Task_Comm`, `Task_Status`, `Task_Log` 四个应用任务在 `USER CODE` 中创建.
