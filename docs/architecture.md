@@ -24,8 +24,9 @@
 
 ```text
 Gazebo 物理步进 1 ms
-    -> 0x01 传感器帧 200 Hz -> USART6 DMA -> Task_Comm -> 传感器快照
-    -> 0x03 设定帧   200 Hz -> USART6 DMA -> Task_Comm -> 设定与命令快照
+    -> 0x01 IMU 帧 200 Hz, 0x05 位姿帧 200 Hz, 0x06 姿态帧 200 Hz
+       -> USART6 DMA -> Task_Comm -> 传感器/位姿/姿态快照
+    -> 0x03 设定帧 200 Hz -> USART6 DMA -> Task_Comm -> 设定与命令快照
 Task_Control 200 Hz
     -> 读取快照或 I2C -> 姿态估计 -> 状态机 -> PID -> 混控 -> TIM4 CCR
     -> 0x02 遥测 200 Hz -> USART6 DMA -> Gazebo 执行器
@@ -144,7 +145,7 @@ LED1 正常以 1 Hz 方波翻转, 半周期 500 ms. 以下任一条件成立时�
 ### 5.6 产品级约束
 
 1. 上电自检: 时钟, I2C 与 MPU6050 `WHO_AM_I`, RTC, IWDG 与 TIM4 PWM. 启动横幅输出 `clk`, `rtc`, `iwdg`, `imu`, `cal`, `pwm` 与 `boot` 计数, 前六项 1 表示正常; 任一失败时禁止解锁, 保持四路 PWM 为 1000, LED 2 Hz.
-2. 安全输出: 上电默认 DISARMED, 四路 PWM 为 1000; 非怠速输出仅在 TAKEOFF, HOVER, LAND 且设定帧有效时允许; DISARMED 只接受 `cmd=1`, FAILSAFE 只接受 `mode=4` 回到 DISARMED.
+2. 安全输出: 上电默认 DISARMED, 四路 PWM 为 1000; 非怠速输出仅在 TAKEOFF, HOVER, MANUAL, FORWARD, BACKWARD, TURN_LEFT_FORWARD, TURN_RIGHT_FORWARD, LAND 且设定帧有效时允许; DISARMED 接受 `mode=1` 进入起飞或 `mode=0` 进入速度模式, FAILSAFE 只接受故障清除后的 `mode=4` 回到 DISARMED.
 3. 任务存活: `Task_Comm` 与 `Task_Status` 各自递增心跳计数, `Task_Control` 检查; `Task_Comm` 超过 20 ms 或 `Task_Status` 超过 200 ms 未更新时进入 FAILSAFE, LED 2 Hz, 置任务失活标志. `Task_Log` 不参与安全判定, `Task_Control` 自身由 IWDG 监控.
 4. 故障计数: I2C 错误, 校验错误, 丢包, 发送队列丢弃与控制任务超时分别计数; 任务失活以 flags bit5 表示; 5 s 汇总输出, 重启清零.
 5. 标定: 陀螺零偏带版本与校验值保存在非易失区; 校验失败时重新标定; 启动横幅输出标定状态.
@@ -183,7 +184,7 @@ LED1 正常以 1 Hz 方波翻转, 半周期 500 ms. 以下任一条件成立时�
 
 1. SW2 的 EXTI 回调与看门狗暂停已实现; `rst=IWDG` 与重启计数已接入.
 2. 串级 PID, 混控, 电机映射, 飞行状态机与新增平飞/转向状态已实现; 代码位于 `Core/Src/app/control/` 与 `Core/Src/app/drivers/motor.c`.
-3. 遥测 `0x02` 已填入实际 PWM, `mode`, `flags` 与 `ctrl_time`; 悬停与飞行性能仍需台架与 M7 HIL 验证.
+3. 遥测 `0x02` 已填入实际 PWM, `mode`, `flags` 与 `ctrl_time`; 悬停与飞行性能已由 HIL 验证, 方向状态主要由台架与直接协议注入验证.
 4. 任务失活监控, 控制任务超时检测与通信错误标志已实现; 标志位见 [通信协议](protocol.md).
 5. 上电自检覆盖时钟, RTC, IWDG, IMU `WHO_AM_I` 与 TIM4 PWM; 启动横幅输出各项状态.
 6. `0x01` 三帧确认, 100 ms 回退 I2C, 设定超时与 I2C 失败进入 FAILSAFE 已实现; 新状态值 3-9 见 [通信协议](protocol.md).

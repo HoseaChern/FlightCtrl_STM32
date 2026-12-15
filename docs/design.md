@@ -386,18 +386,18 @@ static void (*const state_handler_table[FLIGHT_STATE_COUNT])(FlightFsm*, const F
 
 | 状态 | 油门 | 姿态 | 迁移条件 |
 | --- | --- | --- | --- |
-| DISARMED | 1000 | 水平 | `cmd=1` -> TAKEOFF |
-| TAKEOFF | 高度闭环爬升 | 水平 | 2 s 后 -> HOVER |
-| HOVER | 高度保持 | 水平, 偏航跟随测量值 | `mode=0` -> MANUAL; `mode=3` -> LAND; `mode=4` -> DISARMED |
-| FORWARD | 保留枚举, 当前 `0x03` 不产生该事件 | - | - |
-| BACKWARD | 保留枚举, 当前接口不再产生该事件 | - | - |
-| TURN_LEFT_FORWARD | 保留枚举, 当前接口不再产生该事件 | - | - |
-| TURN_RIGHT_FORWARD | 保留枚举, 当前接口不再产生该事件 | - | - |
-| LAND | 由 $u_h$ 线性降至 1000 | 水平 | 到达 1000 后 -> DISARMED |
+| DISARMED | 1000 | 水平 | `mode=1` -> TAKEOFF; `mode=0` -> MANUAL; 无有效帧保持 |
+| TAKEOFF | 位姿有效时高度闭环爬升; 无位姿时 2 s 线性升油门 | 水平 | 2 s 后 -> HOVER; `mode=3` -> LAND |
+| HOVER | 高度保持 | 水平, 偏航跟随测量值 | `mode=0` -> MANUAL; `mode=3` -> LAND; `mode=6--9` -> 方向状态; `mode=2/4` 保持 |
+| FORWARD | 固定 -10° 俯仰, 悬停油门 | 水平, 偏航跟随测量值 | `mode=6` 进入; `mode=2` -> HOVER; `mode=0` -> MANUAL; `mode=3` -> LAND |
+| BACKWARD | 固定 +10° 俯仰, 悬停油门 | 水平, 偏航跟随测量值 | `mode=7` 进入; 其余同上 |
+| TURN_LEFT_FORWARD | 固定 -10° 俯仰并 -30°/s 偏航 | 相对偏航 | `mode=8` 进入; 其余同上 |
+| TURN_RIGHT_FORWARD | 固定 -10° 俯仰并 +30°/s 偏航 | 相对偏航 | `mode=9` 进入; 其余同上 |
+| LAND | 位姿有效时 -0.35 m/s 闭环下降; 无位姿时由 $u_h$ 线性降至 1000 | 水平 | 触地或静止 0.3 s -> DISARMED; `mode=1/2/0/6--9` 可转回 TAKEOFF/HOVER/MANUAL/方向状态 |
 | FAILSAFE | 1000 | 水平 | `mode=4` 且故障清除 -> DISARMED |
-| MANUAL | 速度/高度外环 | 由速度指令解算姿态 | `mode=2` -> HOVER; `mode=3` -> LAND |
+| MANUAL | 速度/高度外环 | 由速度指令解算姿态 | `mode=2` -> HOVER; `mode=3` -> LAND; `mode=6--9` -> 方向状态 |
 
-任意飞行状态设定帧超时 100 ms 时进入 FAILSAFE. 触地判定为高度低于 0.05 m, 或垂直速度绝对值小于 0.08 m/s 持续 0.3 s; 后者用于高台着陆.
+非 DISARMED 状态设定帧超时 100 ms 时进入 FAILSAFE; DISARMED 下无有效设定帧保持解除. 触地判定为高度低于 0.05 m, 或垂直速度绝对值小于 0.08 m/s 持续 0.3 s; 后者用于高台着陆.
 
 起飞与降落为时间斜坡, 悬停油门取第 5 节的理论值 $u_h=1606.4\ \mu s$:
 
@@ -409,11 +409,11 @@ $$
 u_{land}(t) = u_h - (u_h-1000)\frac{t}{T_{land}},\qquad T_{land}=2\ \text{s}
 $$
 
-平移与转向不使用位置环. FORWARD 与 BACKWARD 以固定俯仰角产生水平加速度, 高度由开环悬停油门维持; 无高度传感器时, 倾斜造成的高度损失由外部条件或仿真模型承担. TURN_LEFT_FORWARD 与 TURN_RIGHT_FORWARD 在进入状态时取当前偏航角, 按 $\pm30^\circ/\text{s}$ 累积期望偏航角. 六轴 IMU 的偏航角由陀螺积分得到, 存在漂移, 因此转向是相对转向, 绝对精度低于滚转与俯仰.
+平移与转向不使用位置环. FORWARD 与 BACKWARD 使用固定俯仰角（$\mp10^\circ$）与悬停油门基准, 无位姿外环时直接使用状态机目标; HIL 位姿有效时垂直通道按垂直速度阻尼修正油门, 水平速度环不覆盖固定俯仰. TURN_LEFT_FORWARD 与 TURN_RIGHT_FORWARD 在进入状态时取当前偏航角, 按 $\pm30^\circ/\text{s}$ 累积期望偏航角, 位姿有效时保留该期望偏航角. 六轴 IMU 的偏航角由陀螺积分得到, 存在漂移, 因此转向是相对转向, 绝对精度低于滚转与俯仰.
 
-非转向状态令 $\psi_d$ 跟随当前测量偏航角, 不主动保持航向, 避免控制器为追逐漂移的偏航估计而产生持续偏航力矩. MANUAL 的 `yaw_d` 取自 `0x03`, 同样受六轴漂移限制.
+非转向状态与 MANUAL 令 $\psi_d$ 跟随当前测量偏航角, 不主动保持航向, 避免控制器为追逐漂移的偏航估计而产生持续偏航力矩; 转向状态在进入时取测量偏航角并按 $\pm30^\circ/\text{s}$ 累积相对偏航.
 
-系统无高度传感器, 起飞与降落为开环时间斜坡, 只保证推力方向与姿态; 垂直速度由仿真环境或外部条件决定. 设定帧超时 100 ms 或实物模式 I2C 连续失败超过 20 ms 时进入 FAILSAFE. 状态迁移通过 USART1 输出, 状态值随 `0x04` 上报.
+实物模式无高度传感器, 起飞与降落退化为此前的时间斜坡; HIL 位姿帧有效时使用高度/速度外环闭环. 非 DISARMED 状态设定帧超时 100 ms 或实物模式 I2C 连续失败超过 20 ms 时进入 FAILSAFE. 当前 GUI 与终端守护进程只发送 mode 0--4, 方向状态由直接注入 mode 6--9 或台架协议检查使用; HIL 位姿外环有效时方向状态跳过水平速度环覆盖, 保留固定姿态与转向目标. 状态迁移通过 USART1 输出, 状态值随 `0x04` 上报.
 
 通信协议见 [通信协议](protocol.md), 任务调度, 计数器与故障处理见 [软件架构](architecture.md).
 
