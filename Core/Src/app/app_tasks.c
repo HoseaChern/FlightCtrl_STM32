@@ -521,6 +521,19 @@ static uint8_t flight_active(void) {
     }
 }
 
+/** @brief 方向状态使用状态机固定姿态/转向目标, 不被水平速度外环覆盖. */
+static uint8_t flight_direction_state(void) {
+    switch (flight.state) {
+    case FLIGHT_FORWARD:
+    case FLIGHT_BACKWARD:
+    case FLIGHT_TURN_LEFT_FORWARD:
+    case FLIGHT_TURN_RIGHT_FORWARD:
+        return 1U;
+    default:
+        return 0U;
+    }
+}
+
 /** @brief 200 Hz 控制任务.
  *
  * 顺序: 喂狗 -> 任务心跳与故障判定 -> 选择 HIL 或实物传感器 ->
@@ -672,7 +685,7 @@ void App_TaskControl(void const* argument) {
         if (sensor_valid != 0U && fault == 0U && flight_active() != 0U) {
             float roll_d = flight.out.roll_d;
             float pitch_d = flight.out.pitch_d;
-            float yaw_d = attitude.yaw;
+            float yaw_d = (flight.state == FLIGHT_MANUAL) ? attitude.yaw : flight.out.yaw_d;
             float throttle_us = flight.out.throttle_us;
 
             UartProtocolPose pose;
@@ -727,19 +740,24 @@ void App_TaskControl(void const* argument) {
                     a_up = -2.0f * v_up;
                 }
 
-                if (flight.state == FLIGHT_MANUAL) {
-                    velocity_integral_n =
-                        control_clamp(velocity_integral_n + 0.5f * (vx_cmd - vx) * dt, 0.8f);
-                    velocity_integral_e =
-                        control_clamp(velocity_integral_e + 0.5f * (vy_cmd - vy) * dt, 0.8f);
+                if (flight_direction_state() == 0U) {
+                    if (flight.state == FLIGHT_MANUAL) {
+                        velocity_integral_n =
+                            control_clamp(velocity_integral_n + 0.5f * (vx_cmd - vx) * dt, 0.8f);
+                        velocity_integral_e =
+                            control_clamp(velocity_integral_e + 0.5f * (vy_cmd - vy) * dt, 0.8f);
+                    } else {
+                        velocity_integral_n = 0.0f;
+                        velocity_integral_e = 0.0f;
+                    }
+                    const float a_north = 0.8f * (vx_cmd - vx) + velocity_integral_n;
+                    const float a_east = 0.8f * (vy_cmd - vy) + velocity_integral_e;
+                    pitch_d = control_clamp(-a_north / 9.8f, 0.1745f);
+                    roll_d = control_clamp(a_east / 9.8f, 0.1745f);
                 } else {
                     velocity_integral_n = 0.0f;
                     velocity_integral_e = 0.0f;
                 }
-                const float a_north = 0.8f * (vx_cmd - vx) + velocity_integral_n;
-                const float a_east = 0.8f * (vy_cmd - vy) + velocity_integral_e;
-                pitch_d = control_clamp(-a_north / 9.8f, 0.1745f);
-                roll_d = control_clamp(a_east / 9.8f, 0.1745f);
                 throttle_us = 1606.4f + 31.0f * a_up;
                 if (a_up <= -9.0f) {
                     throttle_us = 1000.0f;

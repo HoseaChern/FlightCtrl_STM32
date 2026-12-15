@@ -151,10 +151,10 @@ static const FlightState state_transition_table[FLIGHT_STATE_COUNT][FLIGHT_EVENT
      FLIGHT_LAND,
      FLIGHT_FAILSAFE,
      FLIGHT_DISARMED,
-     FLIGHT_LAND,
-     FLIGHT_LAND,
-     FLIGHT_LAND,
-     FLIGHT_LAND,
+     FLIGHT_FORWARD,
+     FLIGHT_BACKWARD,
+     FLIGHT_TURN_LEFT_FORWARD,
+     FLIGHT_TURN_RIGHT_FORWARD,
      FLIGHT_MANUAL},
     /* FAILSAFE */
     {FLIGHT_FAILSAFE,
@@ -327,9 +327,11 @@ void FlightFsm_Update(
     FlightFsm* fsm, uint8_t cmd, const UartProtocolSetpoint* setpoint, uint8_t setpoint_valid,
     uint8_t fault, float yaw_measured, float dt
 ) {
-    FlightEvent event = event_from_cmd(cmd);
+    FlightEvent event = FLIGHT_EVENT_NONE;
     if (fault != 0U || (setpoint_valid == 0U && fsm->state != FLIGHT_DISARMED)) {
         event = FLIGHT_EVENT_STOP;
+    } else if (setpoint_valid != 0U) {
+        event = event_from_cmd(cmd);
     }
 
     FlightState next = state_transition_table[fsm->state][event];

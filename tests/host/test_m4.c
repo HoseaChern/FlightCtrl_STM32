@@ -61,6 +61,7 @@ int main(void) {
     FlightFsm fsm;
     UartProtocolSetpoint sp = {0};
     FlightFsm_Init(&fsm);
+    FlightFsm_Update(&fsm, 0U, &sp, 0U, 0U, 0.0f, 0.005f);
     check(fsm.state == FLIGHT_DISARMED, "fsm init");
 
     FlightFsm_Update(&fsm, 1U, &sp, 1U, 0U, 0.0f, 0.005f);
