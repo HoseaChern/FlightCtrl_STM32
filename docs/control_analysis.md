@@ -24,7 +24,8 @@
 | $\omega$ | 机体角速度 $[p,q,r]^T$ | $\mathrm{rad/s}$ |
 | $K_{p,\omega},K_{i,\omega},K_{d,\omega}$ | 角速度环 PID 增益 | 见第 2 节 |
 | $K_{p,\Theta}$ | 角度环比例增益 | $\mathrm{s^{-1}}$ |
-| $z, v_z, a_z$ | 高度, 垂直速度, 垂直加速度 | $\mathrm{m}$, $\mathrm{m/s}$, $\mathrm{m/s^2}$ |
+| $h, v_{up}, a_{up}$ | 向上为正的实测高度, 垂直速度, 垂直加速度 | $\mathrm{m}$, $\mathrm{m/s}$, $\mathrm{m/s^2}$ |
+| $z_{ref}$ | 高度给定 | $\mathrm{m}$ |
 | $K_z, K_{vz}, K_{iz}$ | 高度环增益 | 见第 2 节 |
 | $K_u, u_h$ | 油门线性化斜率与悬停油门 | $\mathrm{\mu s/(m/s^2)}$, $\mathrm{\mu s}$ |
 | $v, a$ | 水平速度与加速度 | $\mathrm{m/s}$, $\mathrm{m/s^2}$ |
@@ -42,7 +43,7 @@
 
 ```mermaid
 flowchart LR
-    CMD["指令 0x03<br/>dir, speed, mode"] --> OUTER["外环<br/>速度环 / 高度环"]
+    CMD["指令 0x03<br/>速度字段, mode"] --> OUTER["外环<br/>速度环 / 高度环"]
     OUTER --> ATT["姿态角环<br/>K_theta"]
     ATT --> RATE["角速度环<br/>PI"]
     RATE --> MIX["X 型混控"]
@@ -165,22 +166,22 @@ $$
 因此垂直加速度与油门增量近似成正比:
 
 $$
-a_z=\frac{\Delta T}{m}=\frac{2g}{u_h-1000}\Delta u
+a_{up}=\frac{\Delta T}{m}=\frac{2g}{u_h-1000}\Delta u
 \quad\Longrightarrow\quad
-\Delta u=K_u a_z,\qquad K_u=\frac{u_h-1000}{2g}
+\Delta u=K_u a_{up},\qquad K_u=\frac{u_h-1000}{2g}
 $$
 
-高度环以高度误差, 垂直速度误差与积分给出垂直加速度指令:
+高度环以高度误差, 垂直速度测量与积分给出向上为正的垂直加速度指令:
 
 $$
-a_{z,d}=K_z(z_d-z)+K_{vz}(v_{z,d}-v_z)+I_z,\qquad
-I_z=\frac{K_{iz}}{s}(z_d-z)
+a_{up}=K_z(z_{ref}-h)-K_{vz}v_{up}+I_z,\qquad
+I_z=\frac{K_{iz}}{s}(z_{ref}-h)
 $$
 
 垂直方向近似为双积分:
 
 $$
-\frac{Z(s)}{A_z(s)}=\frac{1}{s^2}
+\frac{H(s)}{A_{up}(s)}=\frac{1}{s^2}
 $$
 
 开环:
@@ -191,12 +192,12 @@ $$
 
 ```mermaid
 flowchart LR
-    ZREF["高度指令 z_d"] --> SUM(("+"))
-    SUM --> C["K_z + K_vz s + K_iz / s"]
-    C --> ACC["垂直加速度指令 a_z,d"]
+    ZREF["高度给定 z_ref"] --> SUM(("+"))
+    SUM --> C["K_z - K_vz s + K_iz / s"]
+    C --> ACC["垂直加速度指令 a_up"]
     ACC --> PLANT["1 / s^2"]
-    PLANT --> Z["高度 z"]
-    Z --> SUM
+    PLANT --> H["高度 h"]
+    H --> SUM
 ```
 
 ### 1.6 水平速度环

@@ -1027,7 +1027,7 @@ void FlightFsm_Update(
 
 \textbf{安全边界：DISARMED 与 FAILSAFE。}DISARMED 是上电初态与地面锁定态，输出水平姿态与 1000 $\mu$s，无有效 0x03 指令帧时事件保持 NONE 而维持解除，只有 mode=1 进入起飞、mode=0 进入速度模式。FAILSAFE 是故障后的确定安全态：控制任务的 \texttt{flight\_active()} 不包含 FAILSAFE，外环停止并复位三轴 PID 与外环积分，混控输入总推力与三轴力矩为零，四路 PWM 均为 1000 $\mu$s；在 HIL 中该最小油门脉宽对应零旋翼角速度。因此 FAILSAFE 不是受控降落，不会进入 LAND 的 $-0.35$ m/s 速度闭环，只有故障清除且收到 mode=4 RELEASE 才能回到 DISARMED。
 
-\textbf{起降与悬停：TAKEOFF、HOVER 与 LAND。}TAKEOFF 由 mode=1 进入，水平速度指令归零、垂直通道爬升：位姿帧有效时以进入时高度加 1 m 为参考，按 $a_{up}=2(z_{ref}-z)-3v_{up}$ 闭环爬升，2 s 后转入 HOVER 并把高度参考取为当前高度；无位姿帧时状态处理函数在 2 s 内把油门从 1000 $\mu$s 线性升至悬停油门 1606.4 $\mu$s。HOVER 由 mode=2 进入，水平速度指令归零、垂直通道以高度误差与积分项保持高度；HOVER 可经 mode=0、3、6--9 转入其他状态，mode=2 与 mode=4 保持原状态。LAND 位姿有效时按 $-0.35$ m/s 速度闭环下降，触地（$h<0.05$ m）或垂直速度持续小于 0.08 m/s 超过 0.3 s 时自动解除；无位姿时退化为 2 s 线性降油门；mode=1/2/0/6--9 可中止降落并分别回到 TAKEOFF、HOVER、MANUAL 或方向状态。
+\textbf{起降与悬停：TAKEOFF、HOVER 与 LAND。}TAKEOFF 由 mode=1 进入，水平速度指令归零、垂直通道爬升：位姿帧有效时以进入时高度加 1 m 为参考，按 $a_{up}=2(z_{ref}-h)-3v_{up}$ 闭环爬升，2 s 后转入 HOVER 并把高度参考取为当前高度；无位姿帧时状态处理函数在 2 s 内把油门从 1000 $\mu$s 线性升至悬停油门 1606.4 $\mu$s。HOVER 由 mode=2 进入，水平速度指令归零、垂直通道以高度误差与积分项保持高度；HOVER 可经 mode=0、3、6--9 转入其他状态，mode=2 与 mode=4 保持原状态。LAND 位姿有效时按 $-0.35$ m/s 速度闭环下降，触地（$h<0.05$ m）或垂直速度持续小于 0.08 m/s 超过 0.3 s 时自动解除；无位姿时退化为 2 s 线性降油门；mode=1/2/0/6--9 可中止降落并分别回到 TAKEOFF、HOVER、MANUAL 或方向状态。
 
 \textbf{连续速度飞行：MANUAL。}MANUAL 由 mode=0 进入，是唯一读取 \texttt{dir\_north}、\texttt{dir\_east}、\texttt{speed\_cms}、\texttt{dir\_up} 与 \texttt{speed\_v\_cms} 速度字段的状态，用于任意方向与任意速度的平移和升降。MANUAL 可经 mode=2、3、6--9 转入 HOVER、LAND 或方向状态，mode=0 与 mode=4 保持当前状态。
 
@@ -1047,7 +1047,7 @@ void FlightFsm_Update(
                 sum/.style={draw, circle, inner sep=1pt, minimum size=5mm},
                 arrow/.style={-{Latex[length=1.8mm]}, thick}
             ]
-            \node[box] (ref) at (0,0) {指令\\$v_d,z_d$};
+            \node[box] (ref) at (0,0) {指令\\$v_d,z_{ref}$};
             \node[sum] (sv) at (2.2,0) {$+$};
             \node[below left,font=\scriptsize] at (sv.south) {$-$};
             \node[box] (outer) at (4.5,0) {速度/高度\\外环};
@@ -1233,16 +1233,16 @@ static float angle_rate_setpoint(float target, float measured) {
 
 \subsubsection{高度环}
 
-高度环根据世界坐标中的高度 $z$ 与垂直速度 $v_z$ 计算垂直加速度指令：
+高度环采用向上为正的高度 $h$ 与垂直速度 $v_{up}$，根据位姿帧中的高度给定 $z_{ref}$ 计算向上加速度指令：
 \begin{equation}
-    a_{z,d}=K_z(z_d-z)-K_{vz}v_z+I_z,\quad
-    I_z=\operatorname{clamp}(I_z+K_{iz}(z_d-z)T_s,-2,2),
+    a_{up}=K_z(z_{ref}-h)-K_{vz}v_{up}+I_z,\quad
+    I_z=\operatorname{clamp}(I_z+K_{iz}(z_{ref}-h)T_s,-2,2),
 \end{equation}
-其中 $z_d$ 与 $z$ 为期望与实测高度，$v_z$ 为垂直速度，$I_z$ 为积分项，$T_s=5$ ms，$K_z=2.0$ s$^{-2}$，$K_{vz}=3.0$ s$^{-1}$，$K_{iz}=1.0$ s$^{-2}$。加速度指令经油门映射变为脉宽：
+其中 $z_{ref}$ 与 $h$ 为期望与实测高度，$v_{up}$ 为垂直速度，$I_z$ 为积分项，$T_s=5$ ms，$K_z=2.0$ s$^{-2}$，$K_{vz}=3.0$ s$^{-1}$，$K_{iz}=1.0$ s$^{-2}$。加速度指令经油门映射变为脉宽：
 \begin{equation}
-    u=u_h+K_u a_{z,d},\qquad u_h=1606.4\ \mu\text{s},\quad K_u=31\ \mu\text{s}/(\text{m}\cdot\text{s}^{-2}),
+    u=u_h+K_u a_{up},\qquad u_h=1606.4\ \mu\text{s},\quad K_u=31\ \mu\text{s}/(\text{m}\cdot\text{s}^{-2}),
 \end{equation}
-其中 $u$ 为油门脉宽，$u_h$ 为悬停油门，$K_u$ 为加速度到脉宽的增益，$K_T=\mathrm{d}T/\mathrm{d}u$ 为悬停点总推力对油门的线性化增益，$K_uK_T/m\approx1$；$u$ 在 $[1000,2000]$ $\mu$s 内限幅，$a_{z,d}\le-9$ m/s$^2$ 时直接给 1000 $\mu$s。高度环的测量来自位姿帧中的世界位姿，$z$ 取 $-z_{cm}/100$，垂直速度取 $-v_{z,cm}/100$。
+其中 $u$ 为油门脉宽，$u_h$ 为悬停油门，$K_u$ 为加速度到脉宽的增益，$K_T=\mathrm{d}T/\mathrm{d}u$ 为悬停点总推力对油门的线性化增益，$K_uK_T/m\approx1$；$u$ 在 $[1000,2000]$ $\mu$s 内限幅，$a_{up}\le-9$ m/s$^2$ 时直接给 1000 $\mu$s。位姿帧给 NED 高度 $z_{cm}$ 与速度 $v_{z,cm}$，高度环按 $h=-z_{cm}/100$、$v_{up}=-v_{z,cm}/100$ 换算。
 
 高度环的框图如图 \ref{fig:alt-loop} 所示：$K_z$ 与 $K_{iz}/s$ 作用在高度误差上，$-K_{vz}$ 作用在垂直速度测量上，$K_uK_T/m$ 与 $1/s^2$ 给出垂直动力学。
 \begin{figure}[H]
@@ -1263,12 +1263,12 @@ static float angle_rate_setpoint(float target, float measured) {
             \node[box] (kv) at (5.2,-1.7) {$-K_{vz}$};
             \coordinate (out) at (14.2,0);
 
-            \draw[arrow] (-2.0,0) node[left]{$z_d$} -- (s1);
-            \draw[arrow] (s1) -- node[above,pos=0.3]{$e_z$} (kz);
+            \draw[arrow] (-2.0,0) node[left]{$z_{ref}$} -- (s1);
+            \draw[arrow] (s1) -- node[above,pos=0.3]{$e_h$} (kz);
             \draw[arrow] (kz) -- (s2);
-            \draw[arrow] (s2) -- node[above]{$a_{z,d}$} (km);
-            \draw[arrow] (km) -- node[above]{$\ddot z$} (int);
-            \draw[arrow] (int) -- node[above]{$z$} (out);
+            \draw[arrow] (s2) -- node[above]{$a_{up}$} (km);
+            \draw[arrow] (km) -- node[above]{$\ddot h$} (int);
+            \draw[arrow] (int) -- node[above]{$h$} (out);
 
             % 积分支路：从 e_z 引出，经 K_iz/s 进入 s2 顶部
             \fill (0.85,0) circle (1pt);
@@ -1277,13 +1277,13 @@ static float angle_rate_setpoint(float target, float measured) {
 
             % 高度反馈：在 1/s^2 输出之后取样
             \draw[arrow] (13.9,0) -- (13.9,-2.9) -- (0,-2.9) -- (s1.south);
-            \node[below,font=\scriptsize] at (6.4,-2.9) {$z$};
+            \node[below,font=\scriptsize] at (6.4,-2.9) {$h$};
 
             % 速度支路：在 1/s^2 输出之后取样
             \fill (13.5,0) circle (1pt);
             \draw[thick] (13.5,0) -- (13.5,-1.7) -- (kv.east);
             \draw[arrow] (kv.north) -- (s2.south);
-            \node[below,font=\scriptsize] at (9.6,-1.7) {$v_z$};
+            \node[below,font=\scriptsize] at (9.6,-1.7) {$v_{up}$};
         \end{tikzpicture}}
     \caption{高度环。比例项与积分项作用在高度误差上，微分项作用在垂直速度测量上；$K_uK_T/m$ 为悬停点线性化增益，约等于 1。}
     \label{fig:alt-loop}
@@ -1346,7 +1346,7 @@ if (throttle_us < 1000.0f) {
 }
 \end{lstlisting}
 
-代码 \ref{lst:height} 按飞行状态选择高度外环、速度阻尼或降落速度指令，垂直加速度经 $1606.4+31a_{z,d}$ 映射为油门并限幅到 $[1000,2000]$ $\mu$s。代码中 \texttt{vertical\_integral} 为高度积分项，\texttt{altitude\_ref\_m} 为起飞/悬停时锁存的高度给定，\texttt{landing\_still\_s} 为触地静止计时。
+代码 \ref{lst:height} 按飞行状态选择高度外环、速度阻尼或降落速度指令，垂直加速度经 $1606.4+31a_{up}$ 映射为油门并限幅到 $[1000,2000]$ $\mu$s。代码中 \texttt{vertical\_integral} 为高度积分项，\texttt{altitude\_ref\_m} 为起飞/悬停时锁存的高度给定，\texttt{landing\_still\_s} 为触地静止计时。
 
 图 \ref{fig:loop-alt} 给出高度环的零极点、根轨迹、闭环阶跃与 Bode 图；关键结果是相角裕度 $76.8^\circ$、$\omega_c=3.0$ rad/s、超调 18.4\%、调节时间 8.04 s。
 \begin{figure}[H]
@@ -1736,7 +1736,7 @@ check(fsm.state == FLIGHT_DISARMED, "release to disarmed");
     L_z(s)      & =\left(K_z+K_{vz}s+\frac{K_{iz}}{s}\right)\frac{1}{s^2},                     \\
     L_v(s)      & =\left(K_v+\frac{K_{iv}}{s}\right)\frac{G_\Theta(s)}{s}.
 \end{align}
-其中 $L_\omega(s)$、$L_\Theta(s)$、$L_z(s)$、$L_v(s)$ 分别为角速度环、姿态角环、高度环与水平速度环的开环传递函数，$G_\omega(s)$ 与 $G_\Theta(s)$ 为相应内环的闭环传递函数，$J$ 为转动惯量，各增益与第 4.6 节一致。根轨迹按标准环路增益定义 $1+KL(s)=0$，$K=0$ 从开环极点出发，$K\to\infty$ 终止于开环零点。频率裕度按胡寿松的定义\cite{hu}：
+其中 $L_\omega(s)$、$L_\Theta(s)$、$L_z(s)$、$L_v(s)$ 分别为角速度环、姿态角环、高度环（高度取向上为正）与水平速度环的开环传递函数，$G_\omega(s)$ 与 $G_\Theta(s)$ 为相应内环的闭环传递函数，$J$ 为转动惯量，各增益与第 4.6 节一致。根轨迹按标准环路增益定义 $1+KL(s)=0$，$K=0$ 从开环极点出发，$K\to\infty$ 终止于开环零点。频率裕度按胡寿松的定义\cite{hu}：
 \begin{align}
     \omega_c & :\ |L(j\omega_c)|=1,\quad \omega_g:\ \angle L(j\omega_g)=-180^\circ,  \\
     \gamma   & =180^\circ+\angle L(j\omega_c),                                       \\
@@ -2189,9 +2189,8 @@ python3 docs/report/make_figures.py
         $\Theta_d,\Theta$                        & 期望与实测姿态角                           & rad                          \\
         $K_{p,\Theta}$                           & 姿态角比例增益                            & s$^{-1}$                     \\
         $\omega_{max}$                           & 角速度指令限幅                            & rad/s                        \\
-        $z_d,h,v_{up}$                           & 期望/实测高度（$h$ 向上为正）与垂直速度（向上为正）       & m, m/s                       \\
-        $z_{ref},a_{up}$                         & 起飞/悬停高度给定与垂直加速度指令                  & m, m/s$^2$                   \\
-        $a_{z,d},I_z$                            & 垂直加速度指令、高度积分项                      & m/s$^2$                      \\
+        $h,v_{up},a_{up}$                        & 向上为正的实测高度、垂直速度与垂直加速度指令             & m, m/s, m/s$^2$              \\
+        $z_{ref},I_z$                            & 高度给定与高度积分项                         & m, m/s$^2$                   \\
         $K_z,K_{vz},K_{iz}$                      & 高度环比例、速度阻尼与积分增益                    & s$^{-2}$, s$^{-1}$, s$^{-2}$ \\
         $u$                                      & 总油门脉宽                              & $\mu$s                       \\
         $v_{n,d},v_{e,d},v_n,v_e$                & 期望/实测北向与东向速度                       & m/s                          \\

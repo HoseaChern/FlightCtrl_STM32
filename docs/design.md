@@ -137,7 +137,15 @@ $$
 Q_i = c (u_i - 1000)^2,\quad c = 1.0\times10^{-7}\ \text{N}\cdot\text{m}/\mu s^2
 $$
 
-量纲核对: $(u_i-1000)$ 的单位为 $\mu s$, 故 $k_T$ 的单位为 $\text{N}/\mu s^2$. 若改用归一化转速 $\delta_i = (u_i-1000)/1000 \in [0,1]$, 则 $T_i = k_T' \delta_i^2$, $k_T' = 10\ \text{N}$. 全文只使用微秒形式, 避免两套符号混用.
+量纲核对: $(u_i-1000)$ 的单位为 $\mu s$, 故 $k_T$ 的单位为 $\text{N}/\mu s^2$. 若改用归一化转速 $n_i = (u_i-1000)/1000 \in [0,1]$, 则 $T_i = k_T' n_i^2$, $k_T' = 10\ \text{N}$. 固件与混控使用微秒形式, 归一化转速仅用于系数换算.
+
+Gazebo 电机模型以角速度计推力 $T_i = k_\omega\omega_i^2$, 其中 $k_\omega = 8.30\times10^{-6}\ \text{N/(rad/s)}^2$, $\omega_i = 1100(u_i-1000)/1000$. 由 $(1100/1000)^2 = 1.21$ 得固件推力系数
+
+$$
+k_T = 1.21 k_\omega = 1.0\times10^{-5}\ \text{N}/\mu s^2
+$$
+
+反扭矩臂 $\ell = c/k_T = 0.01\ \text{m}$, HIL 反扭矩系数 $q_\omega = \ell k_\omega = 8.30\times10^{-8}\ \text{N}\cdot\text{m}/(\text{rad/s})^2$.
 
 悬停条件 $4k_T(u_h-1000)^2 = mg_0$:
 
@@ -157,7 +165,7 @@ $$
 T_d = 4k_T(u_c-1000)^2
 $$
 
-反扭矩系数比 $c/k_T = 0.01\ \text{m}$, 比臂长小一个量级, 偏航权限约为滚转权限的 $1/16$, 保证偏航通道可控但不与滚转争夺饱和余量.
+反扭矩臂 $\ell = c/k_T = 0.01\ \text{m}$, 比臂长小一个量级, 偏航权限约为滚转权限的 $1/16$, 保证偏航通道可控但不与滚转争夺饱和余量.
 
 ## 6. X 型混控
 
@@ -170,13 +178,13 @@ $$
 | M3 | $(-a,-a)$ 后左 | 逆时针 | $+1$ |
 | M4 | $(a,-a)$ 前左 | 顺时针 | $-1$ |
 
-推力沿 $-z$ 方向: $\mathbf{F}_i = [0,0,-T_i]^T$. 力矩 $\tau_i = \mathbf{r}_i \times \mathbf{F}_i$:
+推力沿 $-z$ 方向: $\mathbf{F}_i = [0,0,-T_i]^T$. 反扭矩由 $Q_i=(c/k_T)T_i=\ell T_i$ 给出, 其中单位推力反扭矩臂 $\ell=c/k_T=0.01\ \text{m}$. 力矩 $\tau_i = \mathbf{r}_i \times \mathbf{F}_i$:
 
 $$
-\tau_{x,i} = -y_i T_i,\quad \tau_{y,i} = x_i T_i,\quad \tau_{z,i} = \sigma_i c T_i
+\tau_{x,i} = -y_i T_i,\quad \tau_{y,i} = x_i T_i,\quad \tau_{z,i} = \sigma_i \ell T_i
 $$
 
-由 $Q_i=(c/k_T)T_i$ 定义单位推力反扭矩臂 $q=c/k_T=0.01\ \text{m}$, 对四个电机求和:
+对四个电机求和:
 
 $$
 \begin{bmatrix}T\\\tau_x\\\tau_y\\\tau_z\end{bmatrix}
@@ -185,26 +193,26 @@ $$
 1 & 1 & 1 & 1\\
 -a & -a & a & a\\
 a & -a & -a & a\\
-q & -q & q & -q
+\ell & -\ell & \ell & -\ell
 \end{bmatrix}
 \begin{bmatrix}T_1\\T_2\\T_3\\T_4\end{bmatrix}
 $$
 
-记系数矩阵为 $M$. 其行列式 $\det M = -16a^2q \neq 0$, 故可逆. 逆矩阵给出分配律:
+记系数矩阵为 $M$. 其行列式 $\det M = -16a^2\ell \neq 0$, 故可逆. 逆矩阵给出分配律:
 
 $$
 \begin{bmatrix}T_1\\T_2\\T_3\\T_4\end{bmatrix}
 =
 \begin{bmatrix}
-\frac14 & -\frac{1}{4a} & \frac{1}{4a} & \frac{1}{4q}\\
-\frac14 & -\frac{1}{4a} & -\frac{1}{4a} & -\frac{1}{4q}\\
-\frac14 & \frac{1}{4a} & -\frac{1}{4a} & \frac{1}{4q}\\
-\frac14 & \frac{1}{4a} & \frac{1}{4a} & -\frac{1}{4q}
+\frac14 & -\frac{1}{4a} & \frac{1}{4a} & \frac{1}{4\ell}\\
+\frac14 & -\frac{1}{4a} & -\frac{1}{4a} & -\frac{1}{4\ell}\\
+\frac14 & \frac{1}{4a} & -\frac{1}{4a} & \frac{1}{4\ell}\\
+\frac14 & \frac{1}{4a} & \frac{1}{4a} & -\frac{1}{4\ell}
 \end{bmatrix}
 \begin{bmatrix}T_d\\\tau_{x,d}\\\tau_{y,d}\\\tau_{z,d}\end{bmatrix}
 $$
 
-代码实现直接按上式展开, 不调用矩阵求逆. 变量命名与公式对应:
+代码实现直接按上式展开, 不调用矩阵求逆. 代码中局部变量 `q` 对应公式中的反扭矩臂 $\ell$:
 
 ```c
 float t1 = 0.25f * T_d - tau_x / (4.0f * a) + tau_y / (4.0f * a) + tau_z / (4.0f * q);
@@ -271,34 +279,41 @@ $$
 
 ## 8. 串级 PID
 
-控制结构按 PX4 的多旋翼级联划分 [14]: 位置/速度环为外环, 姿态环与角速度环为内环. 姿态内环采用几何控制的思想 [15], 以误差角与角速度构造力矩; 速度环采用比例控制, 角速度环采用 PI, 与 PX4 调参指南的结构一致 [16].
+控制结构按 PX4 的多旋翼级联划分 [14]: 位置/速度环为外环, 姿态环与角速度环为内环. 姿态内环采用几何控制的思想 [15], 以误差角与角速度构造力矩; 速度环为 PI, 角速度环为 PID 结构且当前微分增益为零, 与 PX4 调参指南的结构一致 [16].
 
-HIL 模式下, `0x05` 提供世界系位置与速度, 外环计算期望加速度:
-
-$$
-a_{n,d}=K_v(v_{n,d}-v_n),\qquad a_{e,d}=K_v(v_{e,d}-v_e)
-$$
-
-小角度下由期望水平加速度解算期望姿态:
+HIL 模式下, `0x05` 提供 NED 世界系位置与速度, 飞控换算为向上为正的高度 $h=-z$ 与垂直速度 $v_{up}=-v_z$, 水平速度 $v_n,v_e$ 保持北向与东向. 外环计算期望水平加速度:
 
 $$
-\theta_d=-\arctan\left(\frac{a_{n,d}}{g}\right),\qquad
-\phi_d=\arctan\left(\frac{a_{e,d}}{g}\right)
+a_{n,d}=K_v(v_{n,d}-v_n)+I_{v,n},\qquad
+a_{e,d}=K_v(v_{e,d}-v_e)+I_{v,e}
 $$
 
-垂直通道以高度与垂直速度构成 PI 外环:
+$$
+I_{v,n}=\frac{K_{iv}}{s}(v_{n,d}-v_n),\qquad
+I_{v,e}=\frac{K_{iv}}{s}(v_{e,d}-v_e)
+$$
+
+小角度下由期望水平加速度解算期望姿态, 并限幅到 $\theta_{max}=0.1745\ \text{rad}$:
 
 $$
-a_{z,d}=K_z(z_d-z)+K_{vz}(v_{z,d}-v_z)+I_z
+\theta_d=\mathrm{clamp}\left(-\frac{a_{n,d}}{g},-\theta_{max},\theta_{max}\right),\qquad
+\phi_d=\mathrm{clamp}\left(\frac{a_{e,d}}{g},-\theta_{max},\theta_{max}\right)
+$$
+
+垂直通道以高度参考 $z_{ref}$、高度与垂直速度构成 PI 外环:
+
+$$
+a_{up}=K_z(z_{ref}-h)-K_{vz}v_{up}+I_z,\qquad
+I_z=\mathrm{clamp}\left(I_z+K_{iz}(z_{ref}-h)T_s,-2,2\right)
 $$
 
 推力由悬停油门线性化得到:
 
 $$
-u=u_h+K_u a_{z,d},\qquad K_u=\frac{u_h-1000}{2g}
+u=u_h+K_u a_{up},\qquad K_u=\frac{u_h-1000}{2g}
 $$
 
-$u_h=1606.4\ \mu s$ 时 $K_u\approx31\ \mu s/(\text{m}\cdot\text{s}^{-2})$, 与固件实现一致. 降落取 $v_{z,d}=-0.35\ \text{m/s}$, 用同一 PI 跟踪; 高度低于 $0.05\ \text{m}$ 时断推力.
+$u_h=1606.4\ \mu s$ 时 $K_u\approx31\ \mu s/(\text{m}\cdot\text{s}^{-2})$, 与固件实现一致. 降落取向上速度目标 $-0.35\ \text{m/s}$, 用同一 PI 跟踪; 高度低于 $0.05\ \text{m}$ 时断推力.
 
 | 参数 | 值 | 作用 |
 | --- | --- | --- |
@@ -310,17 +325,17 @@ $u_h=1606.4\ \mu s$ 时 $K_u\approx31\ \mu s/(\text{m}\cdot\text{s}^{-2})$, 与�
 
 HIL 使用 `0x06` 的真实姿态作为姿态环反馈, 避免加速度计在线加速度下的姿态偏差; 实物模式仍使用互补滤波.
 
-方向与速度在接口层分离: `0x03` 只给 `dir` 与 `speed`, 下位机按方向单位向量归一化:
+方向与速度在接口层分离: `0x03` 给出 `dir_north`, `dir_east`, `dir_up`, `speed_cms` 与 `speed_v_cms`, 下位机在 MANUAL 状态按方向单位向量归一化:
 
 $$
-v_{n,d}=\frac{\mathrm{dir}_n}{\lVert \mathrm{dir}\rVert}\mathrm{speed},\qquad
-v_{e,d}=\frac{\mathrm{dir}_e}{\lVert \mathrm{dir}\rVert}\mathrm{speed}
+v_{n,d}=\frac{\mathrm{dir}_{north}}{\sqrt{\mathrm{dir}_{north}^2+\mathrm{dir}_{east}^2}}\cdot\mathrm{speed}_{cms},\qquad
+v_{e,d}=\frac{\mathrm{dir}_{east}}{\sqrt{\mathrm{dir}_{north}^2+\mathrm{dir}_{east}^2}}\cdot\mathrm{speed}_{cms}
 $$
 
-斜向按键的合速度仍等于 `speed`. 垂直方向同样分离:
+斜向按键的合速度仍等于 `speed_cms`. 垂直方向同样分离:
 
 $$
-v_{z,d}=\mathrm{dir}_{up}\cdot\mathrm{speed}_v
+v_{up,d}=\mathrm{dir}_{up}\cdot\mathrm{speed}_{v,cms}
 $$
 
 ### 8.1 姿态环
